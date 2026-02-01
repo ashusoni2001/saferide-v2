@@ -1,0 +1,7 @@
+# Deployment configurations directory
+#
+# Expected files:
+# - docker-compose.yml
+# - Dockerfile.backend
+# - kubernetes/ (K8s manifests)
+# - terraform/ (Infrastructure as Code)

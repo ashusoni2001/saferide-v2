@@ -1,0 +1,9 @@
+# This directory stores pre-trained ML models
+# Large model files should be downloaded separately or managed via Git LFS
+#
+# Expected models:
+# - whisper-small.pt (or ONNX variant)
+# - ecapa-tdnn.pt (speaker embedding)
+# - hingbert-classifier.onnx (threat classification)
+# - rnnoise.onnx (noise reduction)
+# - ten-vad.onnx (voice activity detection)

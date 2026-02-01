@@ -1,0 +1,6 @@
+# Utility scripts directory
+#
+# Expected scripts:
+# - setup_models.py - Download and prepare ML models
+# - benchmark.py - Performance benchmarking
+# - test_audio.py - Audio pipeline testing
