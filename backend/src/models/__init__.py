@@ -1,12 +1,42 @@
 """
-ML Model Wrappers
+SafeRide V2 ML Models
 
 Unified interfaces for all ML models used in the pipeline.
 """
 
-# Models will be implemented in subsequent phases:
-# - VAD (TEN VAD)
-# - ASR (Whisper Small)
-# - Speaker Embedding (ECAPA-TDNN)
-# - Threat Classification (HingBERT)
-# - Noise Reduction (RNNoise)
+from .base import BaseModel, ModelManager
+from .vad import VADModel, SileroVAD
+from .asr import ASRModel, WhisperASR
+from .speaker_encoder import SpeakerEncoder, ECAPASpeakerEncoder
+from .classifier import ThreatClassifier, HingBERTClassifier
+from .noise_reduction import (
+    NoiseReductionModel,
+    RNNoiseONNX,
+    SpectralNoiseReduction,
+    AdaptiveNoiseReduction,
+    create_noise_reduction,
+)
+
+__all__ = [
+    # Base
+    "BaseModel",
+    "ModelManager",
+    # Noise Reduction
+    "NoiseReductionModel",
+    "RNNoiseONNX",
+    "SpectralNoiseReduction",
+    "AdaptiveNoiseReduction",
+    "create_noise_reduction",
+    # VAD
+    "VADModel",
+    "SileroVAD",
+    # ASR
+    "ASRModel",
+    "WhisperASR",
+    # Speaker Encoder
+    "SpeakerEncoder",
+    "ECAPASpeakerEncoder",
+    # Classifier
+    "ThreatClassifier",
+    "HingBERTClassifier",
+]

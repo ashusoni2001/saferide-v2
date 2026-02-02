@@ -6,92 +6,325 @@ Real-time passenger safety monitoring system.
 
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from loguru import logger
+from fastapi.responses import JSONResponse
 
-# Configure logging
-logger.add(
-    "logs/saferide_{time}.log",
-    rotation="100 MB",
-    retention="7 days",
-    level="INFO",
+from src.core import (
+    settings,
+    setup_logging,
+    get_logger,
+    SafeRideError,
+    APIError,
 )
+
+# Setup logging
+setup_logging(
+    level=settings.log_level,
+    log_format=settings.log_format,
+    log_file=settings.log_file,
+)
+
+logger = get_logger(__name__)
+
+
+# Global state for pipeline (set during startup)
+_pipeline = None
+
+
+def get_pipeline():
+    """Get the global pipeline instance."""
+    return _pipeline
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan handler."""
-    logger.info("Starting SafeRide V2 Backend...")
+    """Application lifespan handler for startup and shutdown."""
+    global _pipeline
 
-    # TODO: Initialize ML models
-    # TODO: Initialize audio pipeline
-    # TODO: Load speaker profiles
+    logger.info(
+        f"Starting {settings.app_name} v{settings.app_version}",
+        extra={
+            "environment": settings.environment,
+            "debug": settings.debug,
+        },
+    )
+
+    # Startup tasks
+    try:
+        # Create required directories
+        Path("logs").mkdir(exist_ok=True)
+        settings.models_dir.mkdir(exist_ok=True)
+
+        # Initialize database
+        from src.db import init_db
+        await init_db()
+        logger.info("Database initialized")
+
+        # Initialize ML pipeline (optional, can be deferred)
+        if settings.enable_pipeline_on_startup:
+            try:
+                from src.pipeline import create_pipeline
+                from src.api import setup_pipeline_callbacks
+
+                _pipeline = await create_pipeline(
+                    enable_noise_reduction=settings.enable_noise_reduction,
+                )
+                await _pipeline.start()
+
+                # Setup WebSocket callbacks
+                setup_pipeline_callbacks(_pipeline)
+
+                logger.info("ML pipeline initialized and started")
+            except Exception as e:
+                logger.warning(f"Pipeline initialization deferred: {e}")
+                _pipeline = None
+
+        logger.info("Application startup complete")
+
+    except Exception as e:
+        logger.error(f"Startup failed: {e}")
+        raise
 
     yield
 
-    logger.info("Shutting down SafeRide V2 Backend...")
-    # TODO: Cleanup resources
+    # Shutdown tasks
+    logger.info("Shutting down application...")
+
+    try:
+        # Stop pipeline
+        if _pipeline:
+            await _pipeline.stop()
+            logger.info("Pipeline stopped")
+
+        # Close database
+        from src.db import close_db
+        await close_db()
+        logger.info("Database connections closed")
+
+    except Exception as e:
+        logger.error(f"Error during shutdown: {e}")
+
+    logger.info("Application shutdown complete")
 
 
+# Create FastAPI application
 app = FastAPI(
-    title="SafeRide V2 API",
+    title=settings.app_name,
     description="Real-time passenger safety monitoring with sub-2-second threat detection",
-    version="2.0.0",
+    version=settings.app_version,
     lifespan=lifespan,
+    docs_url="/docs" if settings.is_development else None,
+    redoc_url="/redoc" if settings.is_development else None,
 )
+
+# ===========================================
+# Middleware
+# ===========================================
 
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Configure for production
+    allow_origins=["*"] if settings.is_development else [],  # Configure for production
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
+# Request logging middleware
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    """Log all incoming requests."""
+    import time
+
+    start_time = time.perf_counter()
+
+    response = await call_next(request)
+
+    duration_ms = (time.perf_counter() - start_time) * 1000
+
+    logger.info(
+        f"{request.method} {request.url.path}",
+        extra={
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": response.status_code,
+            "duration_ms": round(duration_ms, 2),
+            "client_ip": request.client.host if request.client else None,
+        },
+    )
+
+    return response
+
+
+# ===========================================
+# Exception Handlers
+# ===========================================
+
+@app.exception_handler(SafeRideError)
+async def saferide_error_handler(request: Request, exc: SafeRideError):
+    """Handle SafeRide custom exceptions."""
+    logger.warning(
+        f"SafeRide error: {exc.message}",
+        extra={"error_code": exc.code, "details": exc.details},
+    )
+
+    status_code = exc.status_code if isinstance(exc, APIError) else 500
+
+    return JSONResponse(
+        status_code=status_code,
+        content=exc.to_dict(),
+    )
+
+
+@app.exception_handler(Exception)
+async def general_exception_handler(request: Request, exc: Exception):
+    """Handle unexpected exceptions."""
+    logger.error(
+        f"Unexpected error: {exc}",
+        extra={"path": request.url.path, "method": request.method},
+        exc_info=True,
+    )
+
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": "INTERNAL_ERROR",
+            "message": "An unexpected error occurred" if settings.is_production else str(exc),
+        },
+    )
+
+
+# ===========================================
+# Core Routes
+# ===========================================
+
 @app.get("/")
 async def root():
-    """Health check endpoint."""
+    """Root endpoint - service info."""
     return {
-        "service": "SafeRide V2",
+        "service": settings.app_name,
+        "version": settings.app_version,
         "status": "running",
-        "version": "2.0.0",
+        "environment": settings.environment,
     }
 
 
 @app.get("/health")
 async def health_check():
-    """Detailed health check."""
+    """Health check endpoint for monitoring."""
+    pipeline = get_pipeline()
+
+    # Check pipeline status
+    pipeline_status = "not_initialized"
+    models_status = {
+        "vad": {"status": "not_loaded"},
+        "asr": {"status": "not_loaded"},
+        "speaker_encoder": {"status": "not_loaded"},
+        "classifier": {"status": "not_loaded"},
+        "noise_reduction": {"status": "not_loaded"},
+    }
+
+    if pipeline:
+        pipeline_status = "running" if pipeline.is_running else "stopped"
+        status_info = pipeline.get_status()
+        stages = status_info.get("stages", {})
+
+        if "vad" in stages:
+            models_status["vad"]["status"] = "loaded" if stages["vad"].get("loaded") else "not_loaded"
+        if "asr" in stages:
+            models_status["asr"]["status"] = "loaded" if stages["asr"].get("loaded") else "not_loaded"
+        if "rvfm" in stages:
+            models_status["speaker_encoder"]["status"] = "loaded" if stages["rvfm"].get("loaded") else "not_loaded"
+        if "classifier" in stages:
+            models_status["classifier"]["status"] = "loaded" if stages["classifier"].get("loaded") else "not_loaded"
+        if "noise_reduction" in stages:
+            models_status["noise_reduction"]["status"] = "loaded" if stages["noise_reduction"].get("loaded") else "not_loaded"
+
+    # Check WebSocket connections
+    from src.api import get_connection_manager
+    ws_stats = get_connection_manager().get_connection_stats()
+
     return {
         "status": "healthy",
+        "version": settings.app_version,
         "components": {
-            "api": "up",
-            "pipeline": "not_initialized",  # TODO: Check pipeline status
-            "models": "not_loaded",  # TODO: Check model status
+            "api": {"status": "up"},
+            "database": {"status": "configured"},
+            "redis": {"status": "not_configured"},
+            "pipeline": {"status": pipeline_status},
+            "models": models_status,
+            "websocket": {
+                "status": "up",
+                "connections": ws_stats["total_connections"],
+                "active_rides": ws_stats["active_rides"],
+            },
         },
     }
 
 
-# TODO: Import and include routers
-# from src.api import audio_router, trips_router, speakers_router
-# app.include_router(audio_router, prefix="/api/v1/audio", tags=["audio"])
-# app.include_router(trips_router, prefix="/api/v1/trips", tags=["trips"])
-# app.include_router(speakers_router, prefix="/api/v1/speakers", tags=["speakers"])
+@app.get("/config")
+async def get_config():
+    """Get non-sensitive configuration (development only)."""
+    if settings.is_production:
+        return {"error": "Not available in production"}
 
+    return {
+        "audio": {
+            "sample_rate": settings.audio_sample_rate,
+            "channels": settings.audio_channels,
+            "chunk_ms": settings.audio_chunk_ms,
+        },
+        "models": {
+            "vad": settings.vad_model,
+            "whisper": settings.whisper_model,
+            "speaker": settings.speaker_model,
+            "classifier": settings.classifier_model,
+        },
+        "pipeline": {
+            "max_queue_size": settings.pipeline_max_queue_size,
+            "timeout_ms": settings.pipeline_timeout_ms,
+            "noise_reduction": settings.enable_noise_reduction,
+            "parallel_processing": settings.enable_parallel_processing,
+        },
+    }
+
+
+# ===========================================
+# API Routers
+# ===========================================
+
+from src.api import (
+    rides_router,
+    speakers_router,
+    alerts_router,
+    websocket_router,
+)
+
+app.include_router(rides_router, prefix="/api/v1/rides", tags=["rides"])
+app.include_router(speakers_router, prefix="/api/v1/speakers", tags=["speakers"])
+app.include_router(alerts_router, prefix="/api/v1/rides", tags=["alerts"])
+app.include_router(websocket_router, prefix="/ws", tags=["websocket"])
+
+
+# ===========================================
+# Entry Point
+# ===========================================
 
 def main():
-    """Run the application."""
+    """Run the application using uvicorn."""
     import uvicorn
 
     uvicorn.run(
         "src.main:app",
-        host="0.0.0.0",
-        port=8000,
-        reload=True,
-        log_level="info",
+        host=settings.host,
+        port=settings.port,
+        reload=settings.is_development,
+        workers=settings.workers if settings.is_production else 1,
+        log_level=settings.log_level.lower(),
     )
 
 
