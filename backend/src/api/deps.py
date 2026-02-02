@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core import get_logger, settings
 from src.core.exceptions import AuthenticationError
-from src.db.base import get_db_session
+from src.db.base import async_session_factory
 from src.services.ride_service import RideService
 from src.services.speaker_service import SpeakerService
 
@@ -29,8 +29,13 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     Yields:
         AsyncSession: Database session
     """
-    async with get_db_session() as session:
-        yield session
+    async with async_session_factory() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
 
 
 async def get_current_user_id(
