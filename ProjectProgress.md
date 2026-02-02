@@ -228,6 +228,7 @@ SafeRide-V2/
 └── docs/
     ├── ARCHITECTURE.md               ✅
     ├── IMPLEMENTATION-PLAN.md        ✅
+    ├── API-TESTING-GUIDE.md          ✅ (NEW!)
     └── CONTRIBUTING.md               ✅
 ```
 

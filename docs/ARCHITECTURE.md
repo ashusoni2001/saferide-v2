@@ -1,8 +1,8 @@
 # SafeRide v2 - Technical Architecture Document
 
-> **Version:** 2.0
-> **Date:** February 2026
-> **Status:** Architecture Finalized
+> **Version:** 2.1
+> **Date:** February 2, 2026
+> **Status:** Architecture Finalized + Database Schema Added
 > **Authors:** SafeRide Engineering Team
 
 ---
@@ -16,6 +16,7 @@
 5. [Component Deep Dive](#5-component-deep-dive)
 6. [Real-Time Voice Fingerprint Matching (RVFM)](#6-real-time-voice-fingerprint-matching-rvfm)
 7. [Data Flow & Pipeline Architecture](#7-data-flow--pipeline-architecture)
+   - 7.4 [Database Schema](#74-database-schema)
 8. [API Specification](#8-api-specification)
 9. [Mobile Architecture](#9-mobile-architecture)
 10. [On-Device vs Server Processing](#10-on-device-vs-server-processing)
@@ -655,6 +656,226 @@ class ThreatAssessment:
 | Classification | 75ms | 100ms | HingBERT ONNX |
 | **Total** | **~950ms** | **~1450ms** | End-to-end |
 
+### 7.4 Database Schema
+
+The database stores all persistent data including users, rides, voice profiles, and threat logs.
+
+#### Entity Relationship Diagram
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                           DATABASE SCHEMA                                        │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│    ┌──────────┐         ┌──────────┐         ┌──────────────┐                   │
+│    │  USERS   │────────<│  RIDES   │>────────│   ALERTS     │                   │
+│    └──────────┘   1:N   └──────────┘   1:N   └──────────────┘                   │
+│         │                    │                                                   │
+│         │ 1:N                │ 1:N                                               │
+│         ▼                    ├──────────────────┐                                │
+│    ┌──────────┐              │                  │                                │
+│    │ SPEAKERS │<─────────────┤                  │                                │
+│    └──────────┘              │                  │                                │
+│         ▲                    ▼                  ▼                                │
+│         │           ┌───────────────┐  ┌──────────────┐                         │
+│         └───────────│TRANSCRIPT_LOGS│  │ THREAT_LOGS  │                         │
+│                     └───────────────┘  └──────────────┘                         │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+#### Table Descriptions
+
+| Table | Purpose | Key Fields |
+|-------|---------|------------|
+| **users** | User accounts & emergency contacts | email, phone, emergency_contacts (JSON) |
+| **speakers** | Voice fingerprints for RVFM | embedding (BLOB), role, is_enrolled |
+| **rides** | Ride sessions | status, locations (JSON), threat tracking |
+| **alerts** | Alert records with countdown | threat_level, countdown_seconds, escalation flags |
+| **transcript_logs** | Speech-to-text history | text, speaker_id, timestamps |
+| **threat_logs** | Threat assessments | level, score, categories, keywords |
+
+#### Table: users
+
+Stores registered user accounts.
+
+| Column | Type | Description |
+|--------|------|-------------|
+| id | UUID (PK) | Unique user identifier |
+| email | VARCHAR(255) | Login email (unique, indexed) |
+| phone | VARCHAR(20) | Phone for SMS alerts |
+| name | VARCHAR(255) | Display name |
+| password_hash | VARCHAR(255) | Encrypted password |
+| emergency_contacts | JSON | List of {name, phone} contacts |
+| notification_preferences | JSON | User settings |
+| is_active | BOOLEAN | Account status |
+| is_verified | BOOLEAN | Email/phone verified |
+| created_at | DATETIME | Registration timestamp |
+
+#### Table: speakers
+
+Stores voice fingerprints for Real-time Voice Fingerprint Matching (RVFM).
+
+| Column | Type | Description |
+|--------|------|-------------|
+| id | UUID (PK) | Unique speaker identifier |
+| user_id | UUID (FK) | Owner of this profile |
+| role | ENUM | passenger / driver / unknown |
+| name | VARCHAR(255) | Speaker name |
+| embedding | BLOB | 192-dim ECAPA-TDNN vector (768 bytes) |
+| embedding_version | VARCHAR(50) | Model version (e.g., "ecapa_tdnn_v1") |
+| enrollment_audio_duration | FLOAT | Total enrolled audio (seconds) |
+| enrollment_samples_count | INT | Number of voice samples |
+| is_enrolled | BOOLEAN | Has valid voice profile |
+
+**Usage:**
+- At ride start, passenger enrolls voice (3-5 seconds of speech)
+- During ride, incoming audio is compared against stored embeddings
+- Cosine similarity determines speaker identity
+
+#### Table: rides
+
+Core table tracking each ride from start to finish.
+
+| Column | Type | Description |
+|--------|------|-------------|
+| id | UUID (PK) | Unique ride identifier |
+| user_id | UUID (FK) | Passenger who booked |
+| status | ENUM | pending/active/alert/emergency/completed/cancelled |
+| passenger_speaker_id | UUID (FK) | Passenger's voice profile |
+| driver_speaker_id | UUID (FK) | Driver's voice profile |
+| start_location | JSON | {latitude, longitude, address} |
+| end_location | JSON | Destination |
+| current_location | JSON | Real-time GPS |
+| scheduled_start | DATETIME | Planned pickup time |
+| actual_start | DATETIME | When monitoring began |
+| actual_end | DATETIME | When ride ended |
+| max_threat_level | ENUM | Highest threat detected |
+| threat_count | INT | Total threats in ride |
+| alert_triggered | BOOLEAN | Was alert ever triggered |
+| vehicle_info | JSON | {license_plate, make, model, color} |
+
+**Status Flow:**
+```
+pending → active → completed
+   ↓        ↓
+cancelled  alert → emergency
+              ↓
+           (user cancels)
+```
+
+#### Table: alerts
+
+Records every alert triggered during rides.
+
+| Column | Type | Description |
+|--------|------|-------------|
+| id | UUID (PK) | Unique alert identifier |
+| ride_id | UUID (FK) | Associated ride |
+| threat_level | ENUM | safe/low/medium/high/critical |
+| threat_score | FLOAT | 0.0 to 1.0 |
+| trigger_reason | TEXT | Why alert triggered |
+| categories | JSON | ["verbal_abuse", "threat"] |
+| keywords_detected | JSON | Dangerous words found |
+| is_active | BOOLEAN | Currently active |
+| is_cancelled | BOOLEAN | User cancelled |
+| cancelled_by_user | BOOLEAN | User pressed "I'm safe" |
+| escalated_to_emergency | BOOLEAN | Called emergency services |
+| countdown_started_at | DATETIME | When countdown began |
+| countdown_seconds | INT | Seconds before auto-escalation (default: 30) |
+| location | JSON | GPS at alert time |
+| emergency_contacts_notified | BOOLEAN | Were contacts notified |
+| triggered_at | DATETIME | When alert fired |
+| resolved_at | DATETIME | When alert ended |
+
+#### Table: transcript_logs
+
+Stores every transcribed speech segment.
+
+| Column | Type | Description |
+|--------|------|-------------|
+| id | UUID (PK) | Unique transcript identifier |
+| ride_id | UUID (FK) | Associated ride |
+| text | TEXT | The transcribed speech |
+| speaker_id | UUID (FK) | Who said it (from RVFM) |
+| speaker_role | ENUM | passenger/driver/unknown |
+| language | VARCHAR(10) | Detected language (hi/en) |
+| confidence | FLOAT | ASR confidence score |
+| start_time | FLOAT | Seconds from ride start |
+| end_time | FLOAT | Seconds from ride start |
+| created_at | DATETIME | When transcribed |
+
+#### Table: threat_logs
+
+Records every threat analysis result.
+
+| Column | Type | Description |
+|--------|------|-------------|
+| id | UUID (PK) | Unique threat log identifier |
+| ride_id | UUID (FK) | Associated ride |
+| level | ENUM | safe/low/medium/high/critical |
+| score | FLOAT | 0.0 to 1.0 threat score |
+| confidence | FLOAT | Model confidence |
+| categories | JSON | Threat categories detected |
+| keywords_detected | JSON | Dangerous keywords found |
+| transcript_id | UUID (FK) | Related transcript |
+| transcript_text | TEXT | The analyzed text |
+| speaker_id | UUID (FK) | Who said it |
+| speaker_role | ENUM | passenger/driver/unknown |
+| model_version | VARCHAR(50) | ML model version |
+| assessed_at | DATETIME | When analyzed |
+
+#### Database Indexes
+
+| Table | Index | Purpose |
+|-------|-------|---------|
+| users | ix_users_email | Fast login lookup |
+| speakers | ix_speakers_user_role | Find user's speakers by role |
+| rides | ix_rides_user_status | Find user's active rides |
+| rides | ix_rides_user_created | Ride history queries |
+| transcript_logs | ix_transcripts_ride_time | Chronological transcript retrieval |
+| threat_logs | ix_threats_ride_level | Find threats by severity |
+
+#### Data Flow During a Ride
+
+```
+1. RIDE CREATED
+   └─→ INSERT rides (status: pending)
+
+2. VOICE ENROLLED
+   └─→ UPDATE speakers (embedding, is_enrolled: true)
+
+3. RIDE STARTED
+   └─→ UPDATE rides (status: active, actual_start)
+
+4. AUDIO PROCESSED (every ~1 second)
+   ├─→ INSERT transcript_logs (text, speaker_id)
+   └─→ INSERT threat_logs (level, score, categories)
+
+5. THREAT DETECTED (score > 0.8)
+   ├─→ INSERT alerts (is_active: true, countdown: 30)
+   └─→ UPDATE rides (status: alert)
+
+6. USER CANCELS ALERT
+   ├─→ UPDATE alerts (is_cancelled: true)
+   └─→ UPDATE rides (status: active)
+
+7. COUNTDOWN EXPIRES (no cancellation)
+   ├─→ UPDATE alerts (escalated_to_emergency: true)
+   ├─→ UPDATE rides (status: emergency)
+   └─→ NOTIFY emergency contacts
+
+8. RIDE ENDS
+   └─→ UPDATE rides (status: completed, actual_end)
+```
+
+#### Development vs Production
+
+| Environment | Database | Notes |
+|-------------|----------|-------|
+| Development | SQLite | File: `backend/saferide.db` |
+| Production | PostgreSQL | Connection pooling, replication |
+
 ---
 
 ## 8. API Specification
@@ -1259,6 +1480,7 @@ Response:
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
+| 2.1 | Feb 2, 2026 | SafeRide Team | Added comprehensive database schema section (7.4) |
 | 2.0 | Feb 2026 | SafeRide Team | Complete architecture redesign |
 | 1.0 | Jan 2026 | SafeRide Team | Initial prototype |
 

@@ -23,6 +23,7 @@ from .exceptions import (
     ModelError,
     AudioError,
     SpeakerError,
+    APIError,
 )
 
 __all__ = [
@@ -48,4 +49,5 @@ __all__ = [
     "ModelError",
     "AudioError",
     "SpeakerError",
+    "APIError",
 ]
