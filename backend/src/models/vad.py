@@ -248,6 +248,7 @@ class SileroVAD(VADModel):
         Check if audio chunk contains speech.
 
         Uses streaming VAD iterator for real-time detection.
+        Silero VAD requires exactly 512 samples at 16kHz (or 256 at 8kHz).
 
         Args:
             audio: Audio samples as numpy array
@@ -273,13 +274,34 @@ class SileroVAD(VADModel):
             if self.device == "cuda":
                 audio_tensor = audio_tensor.cuda()
 
-            # Get speech probability
+            # Silero VAD requires exactly 512 samples at 16kHz, 256 at 8kHz
+            chunk_size = 512 if sample_rate == 16000 else 256
+
+            # If audio is smaller than required, pad it
+            if audio_tensor.shape[0] < chunk_size:
+                padding = torch.zeros(chunk_size - audio_tensor.shape[0], device=audio_tensor.device)
+                audio_tensor = torch.cat([audio_tensor, padding])
+
+            # Process in chunks and return max probability
+            max_speech_prob = 0.0
+            num_chunks = audio_tensor.shape[0] // chunk_size
+
+            if num_chunks == 0:
+                num_chunks = 1
+
             with torch.no_grad():
-                speech_prob = self._model(audio_tensor, sample_rate).item()
+                for i in range(num_chunks):
+                    start = i * chunk_size
+                    end = start + chunk_size
+                    chunk = audio_tensor[start:end]
 
-            is_speech = speech_prob >= self.threshold
+                    if chunk.shape[0] == chunk_size:
+                        speech_prob = self._model(chunk, sample_rate).item()
+                        max_speech_prob = max(max_speech_prob, speech_prob)
 
-            return is_speech, speech_prob
+            is_speech = max_speech_prob >= self.threshold
+
+            return is_speech, max_speech_prob
 
         except Exception as e:
             logger.error(f"VAD speech check failed: {e}")

@@ -187,6 +187,18 @@ class VADStage(PipelineStage):
                 sample_rate=audio_data.sample_rate,
             )
 
+            # Debug logging for VAD decisions (log every 10th chunk)
+            if hasattr(self, '_chunk_count'):
+                self._chunk_count += 1
+            else:
+                self._chunk_count = 0
+
+            if self._chunk_count % 10 == 0:
+                logger.debug(
+                    f"VAD: chunk={self._chunk_count}, is_speech={is_speech}, "
+                    f"confidence={confidence:.3f}, speaking={self._is_speaking}"
+                )
+
             # State machine for speech detection
             if is_speech and not self._is_speaking:
                 # Speech started

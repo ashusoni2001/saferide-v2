@@ -1,8 +1,8 @@
 # SafeRide V2 - Project Progress Tracker
 
-> **Last Updated:** February 2, 2026 (Session 4)
-> **Current Phase:** Phase 0 ✅ → Phase 1 ✅ → Phase 2 ✅ → Phase 3 ✅ → Phase 4 ✅ → Phase 5 🔄
-> **Status:** Mobile App Code Complete - Awaiting Flutter SDK Installation
+> **Last Updated:** February 5, 2026 (Session 5)
+> **Current Phase:** Phase 0 ✅ → Phase 1 ✅ → Phase 2 ✅ → Phase 3 ✅ → Phase 4 ✅ → Phase 5 ✅ → Phase 8 🔄
+> **Status:** End-to-End Integration Testing - Audio Pipeline Debugging
 
 ---
 
@@ -15,37 +15,95 @@
 | Phase 2: ML Pipeline | ✅ Complete | 100% |
 | Phase 3: RVFM | ✅ Complete | 100% |
 | Phase 4: API/WebSocket | ✅ Complete | 100% |
-| Phase 5: Mobile Foundation | 🔄 In Progress | 75% |
-| Phase 6: Mobile UI | Not Started | 0% |
+| Phase 5: Mobile Foundation | ✅ Complete | 100% |
+| Phase 6: Mobile UI | 🔄 Partial | 50% |
 | Phase 7: On-Device ML | Not Started | 0% |
-| Phase 8: Integration | Not Started | 0% |
+| Phase 8: Integration Testing | 🔄 In Progress | 40% |
 | Phase 9: Alert System | Not Started | 0% |
-| Phase 10: Testing | 🔄 Partial | 15% |
+| Phase 10: Testing | 🔄 In Progress | 30% |
 | Phase 11: Optimization | Not Started | 0% |
 | Phase 12: Deployment | Not Started | 0% |
 
 ---
 
+## Current Session Status (Session 5)
+
+### What's Working
+- ✅ Flutter SDK installed and configured (v3.38.9)
+- ✅ Android SDK installed at `E:\Android_SDK`
+- ✅ Backend ML pipeline running with CUDA GPU acceleration
+- ✅ All ML models loaded (VAD, ASR, RVFM, Classifier, Noise Reduction)
+- ✅ Flutter app builds and deploys to Android emulator
+- ✅ WebSocket connection establishes between app and backend
+- ✅ REST API endpoints working
+
+### Current Blocker: Audio Not Flowing
+**Issue:** When the Flutter app starts recording, no audio data is being sent to the backend.
+
+**Symptoms:**
+- App shows "Recording started" but no audio chunks appear in logs
+- Backend shows "WebSocket connected" but no "Processing audio chunk" messages
+- The `_onAudioData` callback in `audio_service.dart` is not being triggered
+
+**Root Cause (Suspected):**
+- Android emulator's virtual microphone doesn't produce real audio by default
+- Need to configure emulator to use host microphone, or test on physical device
+
+**Debug Tools Added:**
+- Debug logging in `audio_service.dart` to track audio chunks
+- Debug logging in `stages.py` (VAD stage) to track speech detection
+- `test_audio_websocket.py` script to test pipeline directly (bypasses mobile app)
+
+### To Resume Testing
+
+1. **Start Backend:**
+   ```bash
+   cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
+   conda activate saferide
+   python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+
+2. **Test Pipeline Directly (bypasses emulator issue):**
+   ```bash
+   cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
+   python test_audio_websocket.py
+   ```
+
+3. **Or Configure Emulator Microphone:**
+   - Open emulator Extended Controls (click `...` in toolbar)
+   - Go to Microphone tab
+   - Enable "Virtual microphone uses host audio input"
+   - Restart app recording
+
+4. **Or Use Physical Device:**
+   - Enable USB debugging on phone
+   - Connect via USB
+   - Update `app_config.dart` with PC's IP address
+   - Run `flutter run`
+
+---
+
 ## Items Requiring Ashu's Input
 
-### HIGH PRIORITY (Blocking)
+### HIGH PRIORITY (Current Focus)
 
 | Item | Description | Phase | Status |
 |------|-------------|-------|--------|
 | ~~Python Dependencies~~ | ~~Install backend dependencies~~ | P0 | ✅ Done (saferide venv) |
-| ~~CUDA Verification~~ | ~~Verify CUDA for GPU acceleration~~ | P0 | ✅ Done |
+| ~~CUDA Verification~~ | ~~Verify CUDA for GPU acceleration~~ | P0 | ✅ Done - RTX 4070 detected |
 | ~~Test API Endpoints~~ | ~~Start server and test via Swagger~~ | P4 | ✅ Done - APIs working |
-| **🚨 Flutter SDK Installation** | **Install Flutter SDK to run mobile app** | P5 | ⏸️ BLOCKED - See installation steps below |
-| **Android Studio/SDK** | **Required for Flutter Android builds** | P5 | ⏸️ BLOCKED - Install with Flutter |
+| ~~Flutter SDK Installation~~ | ~~Install Flutter SDK~~ | P5 | ✅ Done (v3.38.9) |
+| ~~Android Studio/SDK~~ | ~~Required for Flutter builds~~ | P5 | ✅ Done (E:\Android_SDK) |
+| **🔄 Audio Pipeline Debug** | **Fix audio not flowing from app to backend** | P8 | 🔄 In Progress |
 | Git LFS Setup | Configure for model files | P0 | Optional - needed before committing models |
 
 ### MEDIUM PRIORITY
 
 | Item | Description | Phase | Action Required |
 |------|-------------|-------|-----------------|
-| ~~Flutter SDK~~ | ~~Verify Flutter installation~~ | P5 | ⏸️ Not installed - see installation steps |
-| Docker (Optional) | For containerized development | P0 | Optional - not required for development |
-| Model Downloads | ML models auto-download on first run | P2 | Need ~3GB disk space |
+| Physical Device Testing | Test with real microphone | P8 | Recommended for reliable audio |
+| Docker (Optional) | For containerized development | P0 | Optional - not required |
+| Model Downloads | ML models auto-download on first run | P2 | ✅ Done (~3GB downloaded) |
 
 ### LOW PRIORITY
 
@@ -141,22 +199,40 @@
 | P4-020 | Implement result broadcaster | ✅ Done |
 | P4-021 | Handle connection lifecycle | ✅ Done |
 
-### Phase 5: Mobile App Foundation 🔄 (IN PROGRESS)
+### Phase 5: Mobile App Foundation ✅ COMPLETE
 
 | Task ID | Task | Status |
 |---------|------|--------|
 | P5-001 | Create app configuration (app_config.dart) | ✅ Done |
-| P5-002 | Create app theme (app_theme.dart) | ✅ Done |
+| P5-002 | Create app theme (app_theme.dart) | ✅ Done (CardThemeData fix) |
 | P5-003 | Implement data models (ride_model.dart) | ✅ Done |
 | P5-004 | Implement API service (api_service.dart) | ✅ Done |
-| P5-005 | Implement WebSocket service (websocket_service.dart) | ✅ Done |
-| P5-006 | Implement Audio service (audio_service.dart) | ✅ Done |
+| P5-005 | Implement WebSocket service (websocket_service.dart) | ✅ Done (audio_chunk format) |
+| P5-006 | Implement Audio service (audio_service.dart) | ✅ Done (debug logging) |
 | P5-007 | Create Home Screen (home_screen.dart) | ✅ Done |
 | P5-008 | Create Ride Screen (ride_screen.dart) | ✅ Done |
 | P5-009 | Update main.dart entry point | ✅ Done |
-| P5-010 | Generate Android platform folder | ⏸️ Blocked - Flutter SDK needed |
-| P5-011 | Configure Android permissions | ⏸️ Blocked - Flutter SDK needed |
-| P5-012 | Test on physical Android device | ⏸️ Blocked - Flutter SDK needed |
+| P5-010 | Generate Android platform folder | ✅ Done (flutter create) |
+| P5-011 | Configure Android permissions | ✅ Done (INTERNET, RECORD_AUDIO, LOCATION, etc.) |
+| P5-012 | Configure build.gradle.kts | ✅ Done (desugaring, minSdk 21) |
+| P5-013 | Fix package dependencies | ✅ Done (record ^6.0.0, notifications ^18.0.0) |
+| P5-014 | Deploy to Android emulator | ✅ Done |
+| P5-015 | Test on physical Android device | 🔄 Pending (emulator microphone issue) |
+
+### Phase 8: Integration Testing 🔄 (IN PROGRESS)
+
+| Task ID | Task | Status |
+|---------|------|--------|
+| P8-001 | Backend health check working | ✅ Done |
+| P8-002 | ML pipeline initializes on startup | ✅ Done (ENABLE_PIPELINE_ON_STARTUP=true) |
+| P8-003 | CUDA GPU acceleration verified | ✅ Done (RTX 4070) |
+| P8-004 | WebSocket connection established | ✅ Done |
+| P8-005 | Audio streaming from app to backend | 🔄 Debugging (emulator mic issue) |
+| P8-006 | VAD speech detection working | 🔄 Pending (needs audio) |
+| P8-007 | ASR transcription working | 🔄 Pending (needs audio) |
+| P8-008 | Threat classification working | 🔄 Pending (needs transcript) |
+| P8-009 | Results sent back to app | 🔄 Pending |
+| P8-010 | Full end-to-end test complete | 🔄 Pending |
 
 ---
 
@@ -225,9 +301,10 @@ SafeRide-V2/
 │   │   └── utils/                    📋 PLANNED
 │   │       └── __init__.py           ✅
 │   │
-│   └── tests/
-│       ├── __init__.py               ✅
-│       └── test_core.py              ✅ (Core module tests)
+│   ├── tests/
+│   │   ├── __init__.py               ✅
+│   │   └── test_core.py              ✅ (Core module tests)
+│   └── test_audio_websocket.py       ✅ (NEW! Pipeline test script)
 │
 ├── mobile/
 │   ├── pubspec.yaml                  ✅
@@ -526,84 +603,51 @@ User Interaction
 
 ## Next Steps
 
-### 🚨 IMMEDIATE: Flutter SDK Installation (BLOCKING)
+### 🔄 IMMEDIATE: Complete End-to-End Audio Pipeline Test
 
-Flutter is not installed on the development machine. Complete these steps before continuing mobile development:
+**Current Blocker:** Emulator microphone not producing audio data
 
-#### Step 1: Download Flutter SDK
-1. Go to: https://docs.flutter.dev/get-started/install/windows/mobile
-2. Download the Flutter SDK zip file (flutter_windows_x.x.x-stable.zip)
-3. Extract to `C:\flutter` (avoid paths with spaces)
-
-#### Step 2: Add Flutter to PATH
-1. Press `Win + R`, type `sysdm.cpl`, press Enter
-2. Go to **Advanced** tab → **Environment Variables**
-3. Under "User variables", find **Path** and click **Edit**
-4. Click **New** and add: `C:\flutter\bin`
-5. Click **OK** on all dialogs
-
-#### Step 3: Install Android Studio
-1. Download from: https://developer.android.com/studio
-2. Install and run once to complete setup (installs Android SDK)
-3. Configure SDK path in Android Studio if needed
-
-#### Step 4: Verify Installation
+**Option 1: Use Pipeline Test Script (Quick)**
 ```bash
-# Close and reopen PowerShell, then run:
-flutter doctor
-
-# Accept Android licenses:
-flutter doctor --android-licenses
+cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
+python test_audio_websocket.py
 ```
+This tests the backend pipeline directly by sending synthesized audio.
 
-#### Step 5: Generate Android Platform & Run App
-```bash
-cd E:\ML_WORK\ML_WORK\SafeRide-V2\mobile
+**Option 2: Configure Emulator Microphone**
+1. Open emulator Extended Controls (click `...`)
+2. Go to Microphone → Enable host audio input
+3. Test with the Flutter app
 
-# Generate Android folder
-flutter create . --platforms=android
+**Option 3: Use Physical Device (Most Reliable)**
+1. Enable USB debugging on Android phone
+2. Update `app_config.dart` with PC's IP address
+3. Run `flutter run` with phone connected
 
-# Get dependencies
-flutter pub get
+### After Audio Pipeline Works
 
-# Connect Android phone (USB debugging enabled) and run
-flutter devices  # Verify phone is detected
-flutter run
-```
+1. **Verify Full Flow:**
+   - Audio captured → WebSocket → VAD → ASR → Classifier → Results back to app
+   - Transcripts appear in app
+   - Threat detection triggers alerts
 
-#### Step 6: Update API URL for Physical Device
-Edit `mobile/lib/core/config/app_config.dart`:
-```dart
-// Replace with your PC's IP address (run ipconfig to find it)
-static const String apiBaseUrl = 'http://YOUR_PC_IP:8000';
-static const String wsBaseUrl = 'ws://YOUR_PC_IP:8000';
-```
+2. **Test with Real Speech:**
+   - Speak Hindi/Hinglish threat phrases
+   - Verify threat levels are detected
+   - Test SOS button functionality
 
-### After Flutter Installation: Remaining Phase 5 Tasks
-
-1. **Generate Android Platform**:
-   - Run `flutter create . --platforms=android` in mobile directory
-   - Configure `android/app/build.gradle` (minSdkVersion: 21)
-   - Add permissions to `android/app/src/main/AndroidManifest.xml`
-
-2. **Test on Physical Device**:
-   - Connect Android phone with USB debugging
-   - Ensure phone and PC on same WiFi network
-   - Start backend server: `python -m src.main`
-   - Run app: `flutter run`
-
-3. **Verify Core Functionality**:
-   - App launches and shows Home Screen
-   - Can create a ride (API call works)
-   - Audio recording permissions work
-   - WebSocket connection established
+3. **Phase 6: Mobile UI Polish:**
+   - Settings screen
+   - Emergency contacts configuration
+   - Ride history with details
+   - Speaker enrollment UI
 
 ### Future Phases
 
-- Phase 6: Mobile UI polish and additional screens
-- Phase 7: On-device ML integration (optional offline processing)
-- Phase 8: End-to-end integration testing
+- Phase 7: On-device ML (optional offline processing)
 - Phase 9: Alert and notification system (Firebase, SMS)
+- Phase 11: Performance optimization
+- Phase 12: Production deployment
 
 ---
 
@@ -655,9 +699,106 @@ docker-compose up -d
 
 ## Session Log
 
-### Session 4: February 2, 2026 (Current)
+### Session 5: February 5, 2026 (Current)
 
 **Duration:** Extended session
+
+**Objective:** Set up Flutter development environment and test end-to-end audio pipeline
+
+**Completed:**
+
+1. **Flutter SDK Installation:**
+   - Installed Flutter SDK v3.38.9
+   - Configured Android SDK at `E:\Android_SDK`
+   - Installed Android command-line tools
+   - Accepted Android licenses
+
+2. **Mobile App Bug Fixes:**
+   - **pubspec.yaml:**
+     - Upgraded `record` package from ^5.0.4 to ^6.0.0 (fixed Linux compatibility)
+     - Upgraded `flutter_local_notifications` from ^16.3.0 to ^18.0.0 (fixed bigLargeIcon ambiguity)
+     - Commented out missing asset/font references
+
+   - **app_theme.dart:**
+     - Changed `CardTheme()` to `CardThemeData()` (Flutter 3.38.9 API change)
+
+   - **build.gradle.kts (Android):**
+     - Added core library desugaring for Java 8+ APIs
+     - Set minSdk to 21, targetSdk to 35
+     - Added multiDex support
+     - Added desugaring dependency
+
+   - **AndroidManifest.xml:**
+     - Added INTERNET, RECORD_AUDIO, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION
+     - Added FOREGROUND_SERVICE, VIBRATE permissions
+
+   - **websocket_service.dart:**
+     - Fixed message format: changed to `audio_chunk` type with `audio_base64` field
+
+   - **audio_service.dart:**
+     - Added debug logging for audio chunks
+
+3. **Backend Fixes:**
+   - **vad.py (Silero VAD):**
+     - Fixed chunk size requirement (512 samples at 16kHz, not 1024)
+     - Added padding for short audio chunks
+     - Process in correct 512-sample chunks
+
+   - **.env:**
+     - Added `ENABLE_PIPELINE_ON_STARTUP=true`
+     - Changed `LOG_LEVEL=DEBUG` for diagnostics
+
+   - **stages.py:**
+     - Added debug logging to VAD stage for speech detection tracking
+
+4. **CUDA/PyTorch Setup:**
+   - Reinstalled PyTorch with CUDA 12.1 support
+   - Verified GPU detection: "CUDA available: True, GPU: NVIDIA GeForce RTX 4070 Laptop GPU"
+
+5. **Testing Infrastructure:**
+   - Created `test_audio_websocket.py` - Direct pipeline test script
+   - Bypasses mobile app to test WebSocket + audio pipeline directly
+   - Generates speech-like audio with formant synthesis
+   - Supports real audio file input
+
+6. **Deployment Testing:**
+   - Successfully deployed app to Android emulator (API 36)
+   - WebSocket connection established
+   - Backend ML pipeline initialized with all models loaded
+   - Identified emulator microphone as blocking issue
+
+**Files Modified:**
+- `mobile/pubspec.yaml` - Package upgrades
+- `mobile/lib/core/theme/app_theme.dart` - CardThemeData fix
+- `mobile/android/app/build.gradle.kts` - Desugaring, SDK versions
+- `mobile/android/app/src/main/AndroidManifest.xml` - Permissions
+- `mobile/lib/services/websocket_service.dart` - Message format
+- `mobile/lib/services/audio_service.dart` - Debug logging
+- `backend/src/models/vad.py` - Chunk size fix
+- `backend/src/pipeline/stages.py` - VAD debug logging
+- `backend/.env` - Pipeline startup, debug logging
+
+**Files Created:**
+- `backend/test_audio_websocket.py` - Pipeline test script
+
+**Current Blocker:**
+- Android emulator's virtual microphone not producing audio data
+- Recording starts but `_onAudioData` callback never fires
+- Options: Configure emulator mic passthrough OR use physical device
+
+**Next Steps:**
+1. Either configure emulator microphone in Extended Controls
+2. Or test with physical Android device (more reliable)
+3. Complete end-to-end test with real speech audio
+4. Verify VAD → ASR → Classifier pipeline produces results
+
+---
+
+### Session 4: February 2, 2026
+
+**Duration:** Extended session
+
+**Objective:** Complete mobile app foundation and test APIs
 
 **Completed:**
 
@@ -768,71 +909,75 @@ docker-compose up -d
 
 ## Notes for Ashu
 
-### 🚨 PRIORITY: Install Flutter SDK
+### 🔄 CURRENT PRIORITY: Complete End-to-End Audio Test
 
-Before continuing mobile development, you must install Flutter. The mobile app code is ready but cannot be compiled/run without Flutter SDK.
+Flutter is installed and working. The current focus is debugging why audio isn't flowing from the app to the backend.
 
-**Time required:** ~30-60 minutes for full setup
+**Status:** WebSocket connects, but emulator microphone doesn't produce audio data.
 
-**What you need to download:**
-1. Flutter SDK (~1GB): https://docs.flutter.dev/get-started/install/windows/mobile
-2. Android Studio (~1GB): https://developer.android.com/studio
+### Quick Start (Resume Testing)
 
-See the "IMMEDIATE: Flutter SDK Installation" section above for detailed steps.
-
-### Quick Start (Backend)
-
-The backend is fully functional. Run these commands:
-
+**Terminal 1 - Backend:**
 ```bash
-# Navigate to backend
-cd E:/ML_WORK/ML_WORK/SafeRide-V2/backend
-
-# Activate conda environment
+cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
 conda activate saferide
-
-# Run tests (all should pass)
-pytest tests/ -v
-
-# Start the server
-python -m src.main
+python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
 ```
+Wait for: "ML pipeline initialized and started"
 
-Then open **http://localhost:8000/docs** in your browser to test the API.
-
-### Quick Start (Mobile - After Flutter Installation)
-
+**Terminal 2 - Option A: Test Pipeline Directly (Recommended)**
 ```bash
-# Verify Flutter is installed
-flutter doctor
+cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
+python test_audio_websocket.py
+```
+This sends synthesized audio to test if the pipeline works, bypassing the emulator microphone issue.
 
-# Navigate to mobile
-cd E:/ML_WORK/ML_WORK/SafeRide-V2/mobile
+**Terminal 2 - Option B: Flutter App with Emulator**
+```bash
+cd E:\ML_WORK\ML_WORK\SafeRide-V2\mobile
+flutter run -d emulator-5554
+```
+Then configure emulator microphone:
+1. Click `...` in emulator toolbar (Extended Controls)
+2. Go to Microphone tab
+3. Enable "Virtual microphone uses host audio input"
+4. Start a ride in the app
 
-# Generate Android platform (one-time)
-flutter create . --platforms=android
+**Terminal 2 - Option C: Flutter App with Physical Device**
+```bash
+# Connect phone with USB debugging enabled
+flutter devices  # Verify phone listed
 
-# Install dependencies
-flutter pub get
-
-# Find your PC's IP address
-ipconfig  # Look for IPv4 Address
-
+# Update API URL (IMPORTANT!)
 # Edit mobile/lib/core/config/app_config.dart
-# Replace 10.0.2.2 with your PC's IP (e.g., 192.168.1.100)
+# Change to your PC's IP: static const String apiBaseUrl = 'http://YOUR_IP:8000';
 
-# Connect Android phone (USB debugging enabled)
-flutter devices  # Verify device is listed
-
-# Start backend (in another terminal)
-cd E:/ML_WORK/ML_WORK/SafeRide-V2/backend
-conda activate saferide
-python -m src.main
-
-# Run the app
-cd E:/ML_WORK/ML_WORK/SafeRide-V2/mobile
 flutter run
 ```
+
+### Environment Details
+
+| Component | Value |
+|-----------|-------|
+| Flutter Version | 3.38.9 |
+| Dart Version | 3.8.3 |
+| Android SDK | E:\Android_SDK |
+| Python Env | conda activate saferide |
+| GPU | NVIDIA RTX 4070 Laptop GPU |
+| CUDA | 12.1 (via PyTorch) |
+| Backend URL | http://localhost:8000 |
+| WebSocket URL | ws://localhost:8000/ws/audio/{ride_id} |
+
+### Key Files Modified in Session 5
+
+| File | Change |
+|------|--------|
+| `mobile/pubspec.yaml` | record ^6.0.0, notifications ^18.0.0 |
+| `mobile/android/app/build.gradle.kts` | desugaring, minSdk 21 |
+| `mobile/android/app/src/main/AndroidManifest.xml` | All permissions |
+| `backend/src/models/vad.py` | 512-sample chunk fix |
+| `backend/.env` | ENABLE_PIPELINE_ON_STARTUP=true, LOG_LEVEL=DEBUG |
+| `backend/test_audio_websocket.py` | NEW - Pipeline test script |
 
 ### Mobile App Features Implemented
 
@@ -851,11 +996,35 @@ flutter run
 
 ### When Starting a New Session
 
-1. **Check this file** for current status and blockers
+1. **Check this file** for current status and blockers (see "Current Session Status" at top)
 2. **Activate environment:** `conda activate saferide`
-3. **Start backend:** `python -m src.main` (from backend folder)
-4. **If Flutter installed:** `flutter run` (from mobile folder)
+3. **Start backend:**
+   ```bash
+   cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
+   python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+4. **Run pipeline test (to verify backend):**
+   ```bash
+   python test_audio_websocket.py
+   ```
+5. **Or run Flutter app:**
+   ```bash
+   cd E:\ML_WORK\ML_WORK\SafeRide-V2\mobile
+   flutter run
+   ```
+
+### Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| "Pipeline not running" in backend | Add `ENABLE_PIPELINE_ON_STARTUP=true` to .env |
+| CUDA not available | `pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121` |
+| VAD chunk size error | Already fixed in vad.py (512 samples) |
+| Emulator no audio | Configure emulator mic in Extended Controls OR use physical device |
+| WebSocket timeout | Ensure backend is running on port 8000 |
+| Flutter build errors | Run `flutter clean && flutter pub get` |
 
 ---
 
 *This document is updated after each development session.*
+*Last updated: February 5, 2026 - Session 5*
