@@ -155,6 +155,10 @@ class VADStage(PipelineStage):
         self._is_speaking = False
         self._speech_start_time = 0.0
         self._speech_buffer: list[np.ndarray] = []
+        self._silence_chunks = 0
+        # Number of consecutive silence chunks before ending speech.
+        # Each chunk is ~80ms, so 7 chunks ≈ 560ms of silence required.
+        self._silence_hangover = 7
 
     async def initialize(self) -> None:
         """Initialize the VAD model."""
@@ -199,10 +203,11 @@ class VADStage(PipelineStage):
                     f"confidence={confidence:.3f}, speaking={self._is_speaking}"
                 )
 
-            # State machine for speech detection
+            # State machine for speech detection with silence hangover
             if is_speech and not self._is_speaking:
                 # Speech started
                 self._is_speaking = True
+                self._silence_chunks = 0
                 self._speech_start_time = audio_data.timestamp
                 self._speech_buffer = [audio_np]
 
@@ -217,30 +222,48 @@ class VADStage(PipelineStage):
                 )
 
             elif is_speech and self._is_speaking:
-                # Speech continuing - buffer audio
+                # Speech continuing - buffer audio and reset silence counter
                 self._speech_buffer.append(audio_np)
+                self._silence_chunks = 0
                 return None
 
             elif not is_speech and self._is_speaking:
-                # Speech ended
-                self._is_speaking = False
+                # Silence during speech - apply hangover
+                self._silence_chunks += 1
+                self._speech_buffer.append(audio_np)  # Keep buffering during hangover
 
-                # Concatenate buffered audio
-                full_audio = np.concatenate(self._speech_buffer)
-                self._speech_buffer = []
+                if self._silence_chunks >= self._silence_hangover:
+                    # Enough silence - speech truly ended
+                    self._is_speaking = False
+                    self._silence_chunks = 0
 
-                return PipelineEvent(
-                    event_type=EventType.SPEECH_END,
-                    data={
-                        "audio": full_audio,
-                        "start_time": self._speech_start_time,
-                        "end_time": audio_data.timestamp,
-                        "duration": audio_data.timestamp - self._speech_start_time,
-                        "sample_rate": audio_data.sample_rate,
-                    },
-                    ride_id=event.ride_id,
-                    metadata=event.metadata,
-                )
+                    # Concatenate buffered audio
+                    full_audio = np.concatenate(self._speech_buffer)
+                    self._speech_buffer = []
+
+                    # Use sample count for duration — wall-clock timestamps
+                    # are unreliable because Whisper's synchronous inference
+                    # blocks the event loop, compressing subsequent timestamps.
+                    duration = len(full_audio) / audio_data.sample_rate
+                    logger.debug(
+                        f"VAD: speech segment complete, duration={duration:.2f}s, "
+                        f"samples={len(full_audio)}"
+                    )
+
+                    return PipelineEvent(
+                        event_type=EventType.SPEECH_END,
+                        data={
+                            "audio": full_audio,
+                            "start_time": self._speech_start_time,
+                            "end_time": self._speech_start_time + duration,
+                            "duration": duration,
+                            "sample_rate": audio_data.sample_rate,
+                        },
+                        ride_id=event.ride_id,
+                        metadata=event.metadata,
+                    )
+
+                return None  # Still in hangover, waiting for more silence
 
             return None  # No state change
 
@@ -288,6 +311,14 @@ class ASRStage(PipelineStage):
             sample_rate = event.data.get("sample_rate", 16000)
             start_time = event.data["start_time"]
             end_time = event.data["end_time"]
+            # Always use sample-based duration — it's reliable even when
+            # the event loop was blocked by previous Whisper inference.
+            duration = len(audio) / sample_rate
+
+            # Skip very short segments - Whisper hallucinates on <0.3s audio
+            if duration < 0.3:
+                logger.debug(f"ASR: skipping short segment ({duration:.2f}s)")
+                return None
 
             # Transcribe
             result = await self.model.transcribe(
@@ -297,6 +328,8 @@ class ASRStage(PipelineStage):
 
             if not result.text.strip():
                 return None  # No transcription
+
+            logger.info(f"ASR: \"{result.text}\" ({duration:.1f}s, {result.language})")
 
             # Create transcript segment
             segment = TranscriptSegment(

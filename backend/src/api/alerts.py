@@ -190,12 +190,9 @@ async def cancel_alert(
     alert.cancelled_by_user = True
     alert.resolved_at = datetime.utcnow()
 
-    # Store cancellation metadata
+    # Store cancellation reason separately — don't pollute threat categories
     if request.reason:
-        if alert.categories:
-            alert.categories.append(f"cancelled: {request.reason}")
-        else:
-            alert.categories = [f"cancelled: {request.reason}"]
+        alert.trigger_reason = f"{alert.trigger_reason or ''} | Cancelled: {request.reason}".strip(" |")
 
     # Return ride to active status
     ride.status = RideStatus.ACTIVE

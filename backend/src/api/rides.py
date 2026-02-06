@@ -305,9 +305,11 @@ async def list_rides(
         limit=limit,
     )
 
+    total = await ride_service.count_user_rides(user_id=user_id, status=status)
+
     return RideListResponse(
         rides=[_ride_to_response(r) for r in rides],
-        total=len(rides),  # TODO: Implement proper count query
+        total=total,
         skip=skip,
         limit=limit,
     )

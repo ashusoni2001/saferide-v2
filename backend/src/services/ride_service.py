@@ -7,7 +7,7 @@ Business logic for ride management.
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import select, and_
+from sqlalchemy import select, func, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core import get_logger
@@ -267,6 +267,29 @@ class RideService(BaseService[Ride]):
 
         result = await self.db.execute(query)
         return list(result.scalars().all())
+
+    async def count_user_rides(
+        self,
+        user_id: str,
+        status: Optional[RideStatus] = None,
+    ) -> int:
+        """
+        Count total rides for a user (for pagination).
+
+        Args:
+            user_id: User ID
+            status: Optional filter by status
+
+        Returns:
+            Total count of matching rides
+        """
+        query = select(func.count()).select_from(Ride).where(Ride.user_id == user_id)
+
+        if status:
+            query = query.where(Ride.status == status)
+
+        result = await self.db.execute(query)
+        return result.scalar_one()
 
     async def get_active_ride(self, user_id: str) -> Optional[Ride]:
         """

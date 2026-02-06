@@ -213,17 +213,15 @@ class WhisperASR(ASRModel):
                 audio = audio / max(abs(audio.max()), abs(audio.min()))
 
             # Transcribe
+            # vad_filter=False because the pipeline already has its own VAD stage
+            # that segments speech. Double-VAD can drop valid speech.
             segments_iter, info = self._model.transcribe(
                 audio,
                 language=language or self.language,
                 task="transcribe",
                 beam_size=5,
                 word_timestamps=False,
-                vad_filter=True,
-                vad_parameters=dict(
-                    min_silence_duration_ms=500,
-                    speech_pad_ms=200,
-                ),
+                vad_filter=False,
             )
 
             # Collect segments

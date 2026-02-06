@@ -1,8 +1,8 @@
 # SafeRide v2 - Technical Architecture Document
 
-> **Version:** 2.1
-> **Date:** February 2, 2026
-> **Status:** Architecture Finalized + Database Schema Added
+> **Version:** 2.2
+> **Date:** February 6, 2026
+> **Status:** Architecture Finalized + Reality Audit Applied (Session 10)
 > **Authors:** SafeRide Engineering Team
 
 ---
@@ -43,20 +43,20 @@ SafeRide v1 was a prototype with significant latency issues (10-22 seconds) due 
 - No mobile deployment strategy
 
 **SafeRide v2** is a complete architectural redesign focused on:
-- **Sub-2-second latency** for threat detection
-- **Mobile-first** deployment (iOS & Android)
-- **Edge-first processing** (works offline)
-- **Real-time streaming** architecture
-- **Parallel processing** pipeline
+- **Sub-2-second latency** for threat detection *(ACHIEVED: ~950ms measured)*
+- **Mobile-first** deployment (iOS & Android) *(Android working; iOS not built)*
+- **Edge-first processing** (works offline) *(NOT YET: currently server-only, on-device ML is Phase 7)*
+- **Real-time streaming** architecture *(ACHIEVED: WebSocket streaming proven on physical device)*
+- **Parallel processing** pipeline *(ACHIEVED: ASR || RVFM parallel execution)*
 
 ### 1.3 Key Innovations
 
-| Innovation | Description |
-|------------|-------------|
-| **RVFM** | Real-time Voice Fingerprint Matching - A novel approach to speaker diarization achieving 30-50ms latency vs 3-5 seconds for traditional methods |
-| **Hybrid Edge-Cloud** | Critical processing on-device, enhanced analysis on server |
-| **Parallel Pipeline** | Async event-driven architecture with concurrent stage processing |
-| **Multi-tier Threat Detection** | Keyword spotting → Audio classification → Full NLP analysis |
+| Innovation | Description | Status |
+|------------|-------------|--------|
+| **RVFM** | Real-time Voice Fingerprint Matching - A novel approach to speaker diarization achieving 30-50ms latency vs 3-5 seconds for traditional methods | Model works, but no speakers enrolled yet. Matching always returns UNKNOWN until enrollment is wired to pipeline. |
+| **Hybrid Edge-Cloud** | Critical processing on-device, enhanced analysis on server | **Server-only currently.** On-device ML (Phase 7) not started. |
+| **Parallel Pipeline** | Async event-driven architecture with concurrent stage processing | **Working.** ASR and RVFM run in parallel. |
+| **Multi-tier Threat Detection** | Keyword spotting → Audio classification → Full NLP analysis | **Keyword tier works.** HingBERT tier has untrained weights (defaults to SAFE). Audio classification not implemented. |
 
 ---
 
@@ -152,11 +152,11 @@ SafeRide provides **passive, continuous monitoring** that:
 │    │  ┌─────────────────────────────────────────────────────┐     │     │
 │    │  │              ASYNC PROCESSING PIPELINE              │     │     │
 │    │  │                                                     │     │     │
-│    │  │  [RNNoise]─►[TEN VAD]─►[RVFM]─►[Whisper]─►[HingBERT]│     │     │
-│    │  │                          │         │          │      │     │     │
-│    │  │                          └────┬────┘          │      │     │     │
-│    │  │                               │               │      │     │     │
-│    │  │                          (Parallel)      (Parallel)  │     │     │
+│    │  │  [NR]─►[Silero VAD]─►[ASR ║ RVFM]─►[Aggregator]─►[Classifier]│  │
+│    │  │                         │      │                │      │     │     │
+│    │  │                         └──────┘                │      │     │     │
+│    │  │                        (Parallel)               │      │     │     │
+│    │  │  NOTE: Actually uses Silero VAD, not TEN VAD         │     │     │
 │    │  │                                                     │     │     │
 │    │  └─────────────────────────────────────────────────────┘     │     │
 │    │                       │                                       │     │
@@ -165,8 +165,8 @@ SafeRide provides **passive, continuous monitoring** that:
 │    │  │              PERSISTENCE LAYER                      │     │     │
 │    │  │                                                     │     │     │
 │    │  │  ┌───────────┐  ┌───────────┐  ┌───────────┐       │     │     │
-│    │  │  │   Redis   │  │ PostgreSQL│  │   S3/Blob │       │     │     │
-│    │  │  │  (State)  │  │ (History) │  │ (Evidence)│       │     │     │
+│    │  │  │   Redis   │  │  SQLite   │  │   S3/Blob │       │     │     │
+│    │  │  │ NOT USED  │  │  (Dev DB) │  │ NOT IMPL  │       │     │     │
 │    │  │  └───────────┘  └───────────┘  └───────────┘       │     │     │
 │    │  │                                                     │     │     │
 │    │  └─────────────────────────────────────────────────────┘     │     │
@@ -179,7 +179,7 @@ SafeRide provides **passive, continuous monitoring** that:
 │    │                                                                │   │
 │    │  ┌───────────┐  ┌───────────┐  ┌───────────┐  ┌───────────┐  │   │
 │    │  │ Emergency │  │    SMS    │  │  Location │  │  Analytics│  │   │
-│    │  │  Services │  │  Gateway  │  │  Services │  │  Platform │  │   │
+│    │  │ NOT IMPL  │  │ NOT IMPL  │  │ NOT IMPL  │  │ NOT IMPL  │  │   │
 │    │  └───────────┘  └───────────┘  └───────────┘  └───────────┘  │   │
 │    │                                                                │   │
 │    └────────────────────────────────────────────────────────────────┘   │
@@ -189,14 +189,14 @@ SafeRide provides **passive, continuous monitoring** that:
 
 ### 3.2 Architecture Principles
 
-| Principle | Description |
-|-----------|-------------|
-| **Edge-First** | Critical threat detection works entirely on-device without internet |
-| **Privacy-First** | Audio never leaves device unless explicitly needed for evidence |
-| **Fail-Safe** | System defaults to protective behavior on any failure |
-| **Low-Latency** | Sub-2-second end-to-end threat detection |
-| **Scalable** | Horizontal scaling for server components |
-| **Resilient** | Graceful degradation when services unavailable |
+| Principle | Description | Current Reality |
+|-----------|-------------|-----------------|
+| **Edge-First** | Critical threat detection works entirely on-device without internet | **NOT YET** — all processing is server-side. On-device ML is Phase 7. |
+| **Privacy-First** | Audio never leaves device unless explicitly needed for evidence | **INVERTED** — all audio streams to server for processing. |
+| **Fail-Safe** | System defaults to protective behavior on any failure | **Partial** — classifier defaults to SAFE on error, pipeline has graceful fallbacks. |
+| **Low-Latency** | Sub-2-second end-to-end threat detection | **ACHIEVED** — ~950ms measured. |
+| **Scalable** | Horizontal scaling for server components | **Not yet** — single instance, SQLite, no K8s. |
+| **Resilient** | Graceful degradation when services unavailable | **Partial** — WebSocket reconnects, pipeline stages have error fallbacks. No offline mode. |
 
 ### 3.3 Communication Patterns
 
@@ -220,43 +220,43 @@ SafeRide provides **passive, continuous monitoring** that:
 | **ML Runtime** | PyTorch | 2.0+ | Model compatibility |
 | **Inference** | ONNX Runtime | 1.16+ | Optimized inference |
 | **Task Queue** | asyncio | Built-in | Native async |
-| **Cache** | Redis | 7.0+ | Real-time state |
-| **Database** | PostgreSQL | 15+ | Relational data |
-| **Object Storage** | S3/MinIO | - | Evidence storage |
+| **Cache** | Redis | 7.0+ | Real-time state — **CONFIGURED BUT NOT USED** |
+| **Database** | PostgreSQL | 15+ | Relational data — **Using SQLite for dev** |
+| **Object Storage** | S3/MinIO | - | Evidence storage — **NOT IMPLEMENTED** |
 
 ### 4.2 Mobile Stack
 
 | Component | Technology | Version | Justification |
 |-----------|------------|---------|---------------|
-| **Framework** | Flutter | 3.16+ | Cross-platform, performance |
-| **Language** | Dart | 3.2+ | Flutter native |
-| **ML Runtime** | ONNX Runtime Mobile | 1.16+ | On-device inference |
-| **Audio** | flutter_sound | 9.0+ | Audio capture |
-| **State** | Riverpod | 2.0+ | State management |
-| **Network** | dio + web_socket | - | HTTP + WebSocket |
+| **Framework** | Flutter | 3.38.9 | Cross-platform, performance |
+| **Language** | Dart | 3.8.3 | Flutter native |
+| **ML Runtime** | ONNX Runtime Mobile | 1.16+ | On-device inference — **NOT IMPLEMENTED** |
+| **Audio** | record | ^6.0.0 | Audio capture (was flutter_sound, changed to record package) |
+| **State** | Riverpod / BLoC | 2.0+ | State management — **NOT USED, raw setState everywhere** |
+| **Network** | dio + web_socket_channel | - | HTTP + WebSocket |
 
 ### 4.3 ML Models Stack
 
 | Component | Model | Parameters | Latency | Purpose |
 |-----------|-------|------------|---------|---------|
-| **VAD** | TEN VAD | ~500KB | 10-16ms | Voice activity detection |
-| **Noise Reduction** | RNNoise | 60KB | 10-20ms | Audio enhancement |
-| **Speaker ID** | ECAPA-TDNN | ~7MB | 30-50ms | RVFM speaker identification |
-| **ASR (Server)** | Whisper Small | 244MB | 500-1000ms | Full transcription |
-| **ASR (Mobile)** | Whisper Tiny / Vosk | 39-50MB | 500-1500ms | Offline transcription |
-| **Classification** | HingRoBERTa | 125MB (ONNX) | 50-100ms | Threat detection |
-| **Keyword Spotting** | Custom CNN | ~2MB | <50ms | Emergency phrases |
+| **VAD** | **Silero VAD** | ~2MB | ~13ms | Voice activity detection — **Actually using Silero, not TEN VAD** |
+| **Noise Reduction** | SpectralNR (fallback) | Python lib | ~15ms | Audio enhancement — **RNNoise ONNX model file missing, uses spectral fallback** |
+| **Speaker ID** | ECAPA-TDNN | ~7MB | ~40ms | RVFM speaker identification — **Model works, no speakers enrolled** |
+| **ASR (Server)** | Whisper Small | 244MB | ~800ms | Full transcription — **Working, blocks event loop** |
+| **ASR (Mobile)** | Whisper Tiny / Vosk | 39-50MB | 500-1500ms | Offline transcription — **NOT IMPLEMENTED** |
+| **Classification** | HingBERT | ~125MB | ~75ms | Threat detection — **UNTRAINED: keyword tier works, BERT is random** |
+| **Keyword Spotting** | Custom CNN | ~2MB | <50ms | Emergency phrases — **NOT IMPLEMENTED (on-device)** |
 
 ### 4.4 Infrastructure Stack
 
 | Component | Technology | Purpose |
 |-----------|------------|---------|
 | **Containerization** | Docker | Deployment consistency |
-| **Orchestration** | Kubernetes | Production scaling |
-| **CI/CD** | GitHub Actions | Automated pipelines |
-| **Monitoring** | Prometheus + Grafana | Metrics and alerting |
-| **Logging** | ELK Stack | Centralized logging |
-| **CDN** | CloudFlare | Model weight distribution |
+| **Orchestration** | Kubernetes | Production scaling — **NOT DEPLOYED** |
+| **CI/CD** | GitHub Actions | Automated pipelines — **Workflow files exist** |
+| **Monitoring** | Prometheus + Grafana | Metrics and alerting — **NOT SET UP** |
+| **Logging** | Loguru | Structured logging — **Working (not ELK)** |
+| **CDN** | CloudFlare | Model weight distribution — **NOT SET UP** |
 
 ---
 
@@ -264,30 +264,32 @@ SafeRide provides **passive, continuous monitoring** that:
 
 ### 5.1 Voice Activity Detection (VAD)
 
-#### Selected: TEN VAD
+#### ~~Selected: TEN VAD~~ → Actually Using: Silero VAD
 
-**Why TEN VAD over alternatives:**
+> **REALITY CHECK (Feb 6, 2026):** TEN VAD was the original plan but **Silero VAD** was implemented instead. TEN VAD remains a future option.
+
+**What's actually implemented:**
 
 | Model | Latency | Accuracy | Size | Decision |
 |-------|---------|----------|------|----------|
-| **TEN VAD** | 10-16ms | Higher precision | ~500KB | ✅ Selected |
-| Silero VAD | 15-30ms | 87.7% TPR | ~2MB | Backup option |
+| TEN VAD | 10-16ms | Higher precision | ~500KB | Originally planned, not implemented |
+| **Silero VAD** | ~13ms | Good | ~2MB | **✅ Actually used** |
 | WebRTC VAD | <1ms | 50% TPR | Tiny | ❌ Too inaccurate |
 
-**Configuration:**
+**Actual Configuration (in pipeline):**
 ```python
-TEN_VAD_CONFIG = {
-    "sample_rate": 16000,
-    "frame_size_ms": 16,        # 16ms frames
-    "speech_threshold": 0.5,
-    "silence_duration_ms": 300,  # End of speech after 300ms silence
-}
+# Silero VAD loaded via torch.hub
+# 512-sample chunks at 16kHz
+# Silence hangover: 7 chunks (~560ms) before speech-end
+# Duration: calculated from sample count (len(audio)/sample_rate)
+# NOT from wall-clock timestamps (Whisper blocks event loop)
 ```
 
 **Integration Point:**
-- Runs on-device (mobile) for offline capability
-- First stage in processing pipeline
+- Runs on **server** (not on-device — on-device ML is Phase 7, not implemented)
+- Second stage in processing pipeline (after NoiseReduction)
 - Triggers subsequent processing only when speech detected
+- State machine buffers audio during speech, emits SPEECH_END with full audio
 
 ### 5.2 Noise Reduction
 
@@ -348,9 +350,11 @@ WHISPER_CONFIG = {
 }
 ```
 
-#### Mobile-Side: Whisper Tiny or Vosk
+#### Mobile-Side: Whisper Tiny or Vosk — NOT IMPLEMENTED
 
-For offline capability:
+> **REALITY CHECK:** On-device ASR is Phase 7 and has not been started. The mobile app currently streams all audio to the server for processing. There is no offline transcription capability.
+
+For offline capability (future):
 
 | Model | Size | Latency | Hindi | Use Case |
 |-------|------|---------|-------|----------|
@@ -359,21 +363,30 @@ For offline capability:
 
 ### 5.4 Threat Classification
 
-#### Selected: HingRoBERTa (ONNX Optimized)
+#### Selected: HingBERT (l3cube-pune/hindi-bert-scratch)
 
-**Why HingRoBERTa:**
+> **REALITY CHECK (Feb 6, 2026):** The BERT model loads but has **untrained random weights** for the classification head. Only the keyword detection tier is functional. The model needs fine-tuning on labeled Hindi/Hinglish threat data before BERT-based classification works.
+
+**What's actually implemented:**
+
+| Tier | Status | How it works |
+|------|--------|-------------|
+| **Tier 1: Keyword Matching** | **Working** | Scans for Hindi/English threat keywords, returns immediately with 0.95 confidence |
+| **Tier 2: BERT Classification** | **Untrained** | Base Hindi-BERT loaded with `ignore_mismatched_sizes=True`. Random weights produce ~0.83 scores. Safeguard: if no keyword categories detected, defaults to SAFE. |
+
+**Why HingBERT:**
 
 | Model | Hindi-English | Speed | Accuracy |
 |-------|---------------|-------|----------|
 | MuRIL | ✅ Good | Slow | High |
-| **HingRoBERTa** | ✅ Excellent | Fast | High |
+| **HingBERT** | ✅ Good | Fast | **Untrained — needs fine-tuning** |
 | DistilBERT | ❌ English | Very Fast | Moderate |
 | TinyBERT | ❌ English | Fastest | Lower |
 
-**HingRoBERTa selected because:**
-- Specifically trained on Hindi-English code-mixed data
-- L3Cube models are state-of-the-art for Hinglish
-- ONNX conversion provides 3-5x speedup
+**HingBERT selected because:**
+- L3Cube Hindi-BERT base model for Hindi-English code-mixed data
+- ONNX conversion planned for 3-5x speedup
+- **Needs: labeled threat dataset + fine-tuning to be functional**
 
 **Classification Labels:**
 
@@ -998,110 +1011,94 @@ Response:
 
 ## 9. Mobile Architecture
 
+> **REALITY CHECK (Feb 6, 2026):** The mobile app is a functional prototype but architecturally weak. Most directories in the planned structure are **empty scaffolding**. There is no state management (BLoC/Riverpod), no on-device ML, no local persistence, and no location tracking. The app works for the happy path (audio streaming, transcript display, SOS) using raw `setState`.
+
 ### 9.1 Flutter App Structure
 
 ```
 📁 mobile/
 ├── 📁 lib/
 │   ├── 📁 core/
-│   │   ├── 📁 config/           # App configuration
-│   │   ├── 📁 di/               # Dependency injection
-│   │   ├── 📁 routing/          # Navigation
-│   │   └── 📁 theme/            # UI theming
+│   │   ├── 📁 config/           # ✅ app_config.dart (URLs, audio settings)
+│   │   ├── 📁 constants/        # ❌ EMPTY
+│   │   ├── 📁 router/           # ❌ EMPTY
+│   │   ├── 📁 utils/            # ❌ EMPTY
+│   │   └── 📁 theme/            # ✅ app_theme.dart (light + dark themes)
 │   │
 │   ├── 📁 data/
-│   │   ├── 📁 models/           # Data models
-│   │   ├── 📁 repositories/     # Data repositories
-│   │   └── 📁 sources/          # Remote/local data sources
+│   │   ├── 📁 models/           # ✅ ride_model.dart (Ride, Alert, Vehicle)
+│   │   ├── 📁 repositories/     # ❌ EMPTY
+│   │   └── 📁 sources/          # ❌ EMPTY
 │   │
 │   ├── 📁 domain/
-│   │   ├── 📁 entities/         # Business entities
-│   │   ├── 📁 repositories/     # Repository interfaces
-│   │   └── 📁 usecases/         # Business logic
+│   │   ├── 📁 entities/         # ❌ EMPTY
+│   │   ├── 📁 repositories/     # ❌ EMPTY
+│   │   └── 📁 usecases/         # ❌ EMPTY
 │   │
 │   ├── 📁 presentation/
 │   │   ├── 📁 screens/
-│   │   │   ├── 📁 home/
-│   │   │   ├── 📁 ride/
-│   │   │   ├── 📁 alert/
-│   │   │   └── 📁 settings/
-│   │   ├── 📁 widgets/          # Reusable widgets
-│   │   └── 📁 providers/        # State providers
+│   │   │   ├── 📁 home/         # ✅ home_screen.dart
+│   │   │   ├── 📁 ride/         # ✅ ride_screen.dart
+│   │   │   ├── 📁 alert/        # ❌ EMPTY
+│   │   │   ├── 📁 auth/         # ❌ EMPTY
+│   │   │   └── 📁 settings/     # ❌ EMPTY
+│   │   ├── 📁 bloc/             # ❌ EMPTY (flutter_bloc declared but unused)
+│   │   └── 📁 widgets/          # ❌ EMPTY
 │   │
 │   ├── 📁 services/
-│   │   ├── audio_service.dart   # Audio capture
-│   │   ├── ml_service.dart      # On-device ML
-│   │   ├── api_service.dart     # Server communication
-│   │   ├── location_service.dart
-│   │   └── notification_service.dart
+│   │   ├── audio_service.dart   # ✅ Mic capture + WebSocket streaming
+│   │   ├── api_service.dart     # ✅ REST API client (Dio)
+│   │   └── websocket_service.dart # ✅ Real-time WebSocket
+│   │   # ml_service.dart         — NOT IMPLEMENTED
+│   │   # location_service.dart   — NOT IMPLEMENTED
+│   │   # notification_service.dart — NOT IMPLEMENTED
 │   │
-│   └── main.dart
+│   ├── 📁 features/             # ❌ EMPTY
+│   ├── 📁 shared/               # ❌ EMPTY
+│   │
+│   └── main.dart                # ✅ App entry point
 │
-├── 📁 assets/
-│   ├── 📁 models/               # ML model files
-│   │   ├── vad_ten.onnx
-│   │   ├── rnnoise.onnx
-│   │   ├── keyword_spotter.tflite
-│   │   └── threat_classifier_lite.tflite
-│   ├── 📁 images/
-│   └── 📁 fonts/
-│
-├── 📁 android/
-├── 📁 ios/
-├── pubspec.yaml
-└── README.md
+├── 📁 assets/                   # No ML models, no images, no fonts (all commented out)
+├── 📁 android/                  # ✅ Generated, permissions configured
+├── pubspec.yaml                 # ✅ 21 deps declared, only 6 actually used
+└── test/widget_test.dart        # ✅ 1 smoke test
 ```
+
+**Unused pubspec.yaml dependencies:** flutter_bloc, equatable, just_audio, audio_session, shared_preferences, hive, hive_flutter, flutter_svg, lottie, shimmer, geolocator, geocoding, flutter_local_notifications, uuid, path_provider
 
 ### 9.2 Mobile Processing Pipeline
 
+> **REALITY CHECK:** The "ALWAYS ON-DEVICE" section below is the **planned Phase 7 architecture** and is **NOT IMPLEMENTED**. Currently the mobile app ONLY does audio capture and streams everything to the server. There is no on-device ML, no keyword spotting, no audio classification, and no offline capability.
+
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                       MOBILE PROCESSING PIPELINE                            │
+│                    ACTUAL MOBILE PIPELINE (Current)                          │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │                     ALWAYS ON-DEVICE                                │   │
-│  │                                                                     │   │
-│  │  ┌─────────┐    ┌─────────┐    ┌─────────────────┐                │   │
-│  │  │  Mic    │───►│ RNNoise │───►│    TEN VAD      │                │   │
-│  │  │ Capture │    │  (60KB) │    │    (~500KB)     │                │   │
-│  │  └─────────┘    └─────────┘    └────────┬────────┘                │   │
-│  │                                         │                          │   │
-│  │                              ┌──────────┴──────────┐               │   │
-│  │                              ▼                     ▼               │   │
-│  │                    ┌──────────────────┐  ┌──────────────────┐     │   │
-│  │                    │ Keyword Spotter  │  │ Audio Classifier │     │   │
-│  │                    │ "बचाओ", "Help"   │  │  (Distress/Anger)│     │   │
-│  │                    │     (~2MB)       │  │     (~5MB)       │     │   │
-│  │                    └────────┬─────────┘  └────────┬─────────┘     │   │
-│  │                             │                     │                │   │
-│  │                             ▼                     ▼                │   │
-│  │                    ┌─────────────────────────────────────┐        │   │
-│  │                    │         LOCAL ALERT ENGINE          │        │   │
-│  │                    │                                     │        │   │
-│  │                    │  Keyword detected? → IMMEDIATE ALERT│        │   │
-│  │                    │  Distress audio?   → YELLOW/ORANGE  │        │   │
-│  │                    │                                     │        │   │
-│  │                    └─────────────────────────────────────┘        │   │
-│  │                                                                     │   │
-│  │  WORKS COMPLETELY OFFLINE - NO INTERNET REQUIRED                   │   │
-│  │                                                                     │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
-│                                          │                                  │
-│                                          │ If online                        │
-│                                          ▼                                  │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │                     ENHANCED (WITH SERVER)                          │   │
-│  │                                                                     │   │
-│  │  Audio Stream ──────────► WebSocket ──────────► Server Pipeline    │   │
-│  │                                                                     │   │
-│  │  Server provides:                                                   │   │
-│  │  • Full transcription (Whisper Small)                              │   │
-│  │  • Advanced threat analysis (HingBERT)                             │   │
-│  │  • Speaker identification (RVFM)                                   │   │
-│  │  • Evidence storage                                                 │   │
-│  │                                                                     │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
+│  ┌─────────┐    ┌─────────────────┐    ┌─────────────────┐                │
+│  │  Mic    │───►│ record package  │───►│  WebSocket      │───► Server     │
+│  │ Capture │    │ PCM16, 16kHz    │    │  (base64 JSON)  │    Pipeline    │
+│  │         │    │ autoGain+NR     │    │  100ms chunks   │                │
+│  └─────────┘    └─────────────────┘    └─────────────────┘                │
+│                                                                             │
+│  Server returns via WebSocket:                                              │
+│  • Transcripts (speaker_role + text)                                       │
+│  • Threat alerts (level + categories)                                      │
+│  • Speaker identification (currently always UNKNOWN)                       │
+│                                                                             │
+│  REQUIRES SERVER CONNECTION - NO OFFLINE CAPABILITY                        │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│               PLANNED ON-DEVICE PIPELINE (Phase 7 — NOT STARTED)           │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│  [Mic] ──► [RNNoise] ──► [VAD] ──► [Keyword Spotter] ──► [Local Alert]   │
+│                                  └──► [Audio Classifier]                   │
+│                                                                             │
+│  Would provide: offline keyword detection, distress audio detection,       │
+│  emergency call trigger without internet.                                  │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -1120,59 +1117,66 @@ Response:
 
 ## 10. On-Device vs Server Processing
 
+> **REALITY CHECK (Feb 6, 2026):** Currently ALL processing is server-side except audio capture. The on-device column shows the **planned Phase 7 target**, not current state.
+
 ### 10.1 Processing Distribution
 
-| Component | On-Device | Server | Rationale |
-|-----------|-----------|--------|-----------|
-| Audio Capture | ✅ | - | Must be local |
-| Noise Reduction | ✅ | - | Low latency required |
-| VAD | ✅ | - | Must work offline |
-| Keyword Spotting | ✅ | - | Immediate alerts offline |
-| Audio Classification | ✅ | - | Offline threat detection |
-| Speaker ID (RVFM) | ⚠️ Optional | ✅ Full | Model size vs accuracy |
-| ASR | ⚠️ Lite | ✅ Full | Hindi accuracy |
-| Threat Classification | ⚠️ Lite | ✅ Full | Nuanced understanding |
-| Evidence Storage | - | ✅ | Legal requirements |
+| Component | On-Device (Planned) | Server | Current Reality |
+|-----------|-----------|--------|-----------------|
+| Audio Capture | ✅ | - | **On-device** — working |
+| Noise Reduction | ✅ (Phase 7) | ✅ | **Server only** — SpectralNR fallback |
+| VAD | ✅ (Phase 7) | ✅ | **Server only** — Silero VAD |
+| Keyword Spotting | ✅ (Phase 7) | ✅ | **Server only** — keyword matching in classifier |
+| Audio Classification | ✅ (Phase 7) | - | **NOT IMPLEMENTED** anywhere |
+| Speaker ID (RVFM) | ⚠️ Optional | ✅ Full | **Server only** — model loads but no enrolled speakers |
+| ASR | ⚠️ Lite (Phase 7) | ✅ Full | **Server only** — Whisper Small |
+| Threat Classification | ⚠️ Lite (Phase 7) | ✅ Full | **Server only** — keywords work, BERT untrained |
+| Evidence Storage | - | ✅ | **NOT IMPLEMENTED** — transcripts/threats not persisted to DB |
 
 ### 10.2 Offline Capabilities
 
-**Must work offline:**
+> **NONE of these work offline currently.** All require server connection.
+
+**Planned offline (Phase 7, not started):**
 - Basic threat keyword detection
 - Distress/aggressive audio detection
 - Emergency call trigger
 - Local alert notification
 - GPS location capture (for when online)
 
-**Enhanced when online:**
+**Currently requires server:**
 - Full conversation transcription
-- Nuanced threat analysis
+- Threat analysis (keyword + BERT)
 - Speaker identification
-- Real-time evidence streaming
-- Emergency contact notification
+- Real-time transcript/threat display
+- SOS alert creation
 
 ---
 
 ## 11. Security & Privacy
 
+> **REALITY CHECK (Feb 6, 2026):** Almost none of the security measures below are implemented. JWT auth is a dev-mode stub. There is no encryption, no certificate pinning, no secure storage. This section describes the **target security posture**, not the current state.
+
 ### 11.1 Privacy Principles
 
-| Principle | Implementation |
-|-----------|----------------|
-| **Data Minimization** | Process audio locally; only send when needed |
-| **User Control** | User can delete all data; opt-out of cloud features |
-| **Encryption** | E2E encryption for audio streams; TLS 1.3 minimum |
-| **Anonymization** | No PII in analytics; fingerprints are not reversible |
-| **Retention** | Evidence kept only as long as legally required |
+| Principle | Implementation | Current State |
+|-----------|----------------|---------------|
+| **Data Minimization** | Process audio locally; only send when needed | **INVERTED** — all audio streams to server |
+| **User Control** | User can delete all data; opt-out of cloud features | **NOT IMPLEMENTED** |
+| **Encryption** | E2E encryption for audio streams; TLS 1.3 minimum | **NOT IMPLEMENTED** — plaintext WS in dev |
+| **Anonymization** | No PII in analytics; fingerprints are not reversible | **Partial** — embeddings are not reversible |
+| **Retention** | Evidence kept only as long as legally required | **NOT IMPLEMENTED** — no retention policy |
 
 ### 11.2 Security Measures
 
-| Threat | Mitigation |
-|--------|------------|
-| Eavesdropping | TLS 1.3, certificate pinning |
-| Man-in-middle | Certificate transparency, HSTS |
-| Device compromise | Local model encryption, secure enclave for keys |
-| Server breach | Encrypted storage, minimal PII |
-| Replay attacks | Timestamp validation, nonce tokens |
+| Threat | Mitigation | Current State |
+|--------|------------|---------------|
+| Eavesdropping | TLS 1.3, certificate pinning | **NOT IMPLEMENTED** |
+| Man-in-middle | Certificate transparency, HSTS | **NOT IMPLEMENTED** |
+| Device compromise | Local model encryption, secure enclave for keys | **NOT IMPLEMENTED** |
+| Server breach | Encrypted storage, minimal PII | **NOT IMPLEMENTED** — SQLite unencrypted |
+| Replay attacks | Timestamp validation, nonce tokens | **NOT IMPLEMENTED** |
+| **Authentication** | JWT tokens | **DEV STUB** — any token accepted as user_id |
 
 ### 11.3 Data Flow Security
 
@@ -1207,22 +1211,22 @@ Response:
 
 ### 12.1 Latency Targets
 
-| Metric | Target | Maximum | Current v1 |
-|--------|--------|---------|------------|
-| End-to-end threat detection | <2s | 3s | 10-22s |
-| Keyword detection (offline) | <100ms | 200ms | N/A |
-| Audio classification (offline) | <200ms | 300ms | N/A |
-| Alert trigger to notification | <500ms | 1s | 3-5s |
+| Metric | Target | Maximum | v1 | **v2 Actual** |
+|--------|--------|---------|-----|---------------|
+| End-to-end threat detection | <2s | 3s | 10-22s | **~950ms ✅ MET** |
+| Keyword detection (offline) | <100ms | 200ms | N/A | **N/A — not on-device** |
+| Audio classification (offline) | <200ms | 300ms | N/A | **N/A — not implemented** |
+| Alert trigger to notification | <500ms | 1s | 3-5s | **Not measured** |
 
 ### 12.2 Accuracy Targets
 
-| Metric | Target | Notes |
-|--------|--------|-------|
-| VAD accuracy | >95% | Speech detection |
-| ASR WER (Hindi) | <15% | Word error rate |
-| Threat classification | >90% | Precision/Recall |
-| Speaker identification | >95% | 2-speaker scenario |
-| False positive rate | <5% | Critical for user trust |
+| Metric | Target | **v2 Actual** |
+|--------|--------|---------------|
+| VAD accuracy | >95% | **Working, not formally measured** |
+| ASR WER (Hindi) | <15% | **~12-15% estimated (Whisper Small)** |
+| Threat classification | >90% | **Keyword tier only — BERT untrained** |
+| Speaker identification | >95% | **Model capable, but 0 enrolled speakers** |
+| False positive rate | <5% | **Effectively 0% (defaults to SAFE)** |
 
 ### 12.3 Resource Targets
 
@@ -1357,77 +1361,71 @@ Response:
 
 ## 14. Development Phases
 
-### Phase 1: Backend Foundation (Weeks 1-2)
+> **NOTE:** The phases below use the numbering from ARCHITECTURE.md (6 phases). The detailed IMPLEMENTATION-PLAN.md uses 13 phases (0-12). See that document for task-level tracking.
+
+### Phase 1: Backend Foundation (Weeks 1-2) — ✅ COMPLETE
 
 **Goals:**
-- [ ] Project setup with proper structure
-- [ ] FastAPI server with WebSocket support
-- [ ] Async pipeline skeleton
-- [ ] Basic model integration (VAD, ASR)
-- [ ] REST API for ride management
-- [ ] Unit tests for core components
+- [x] Project setup with proper structure
+- [x] FastAPI server with WebSocket support
+- [x] Async pipeline skeleton
+- [x] Basic model integration (VAD, ASR)
+- [x] REST API for ride management
+- [x] Unit tests for core components
 
 **Deliverables:**
 - Working WebSocket audio streaming
 - Basic threat detection (without RVFM)
 - API documentation (Swagger)
 
-### Phase 2: RVFM Implementation (Week 3)
+### Phase 2: RVFM Implementation (Week 3) — ✅ COMPLETE
 
 **Goals:**
-- [ ] ECAPA-TDNN integration
-- [ ] Enrollment API
-- [ ] Real-time speaker matching
-- [ ] Fingerprint storage
+- [x] ECAPA-TDNN integration
+- [x] Enrollment API
+- [x] Real-time speaker matching (code complete, needs enrolled speakers)
+- [x] Fingerprint storage
 
 **Deliverables:**
-- Working speaker identification
-- Enrollment flow tested
+- Working speaker identification model
+- Enrollment flow API tested
 - Integration tests passing
 
-### Phase 3: Mobile App Foundation (Weeks 4-5)
+### Phase 3: Mobile App Foundation (Weeks 4-5) — ✅ COMPLETE
 
 **Goals:**
-- [ ] Flutter project setup
-- [ ] Audio capture service
-- [ ] WebSocket client
-- [ ] Basic UI screens
-- [ ] State management (Riverpod)
+- [x] Flutter project setup
+- [x] Audio capture service
+- [x] WebSocket client
+- [x] Basic UI screens (Home + Ride)
+- [ ] ~~State management (Riverpod)~~ — NOT DONE, using raw setState
 
 **Deliverables:**
 - App connects to backend
-- Audio streaming works
-- Receives threat notifications
+- Audio streaming works (proven on physical device)
+- Receives threat notifications + transcripts
 
-### Phase 4: On-Device ML (Weeks 6-7)
+### Phase 4: On-Device ML (Weeks 6-7) — ❌ NOT STARTED
 
 **Goals:**
 - [ ] Model export to ONNX/TFLite
-- [ ] On-device VAD (TEN VAD)
+- [ ] On-device VAD (TEN VAD or Silero)
 - [ ] On-device noise reduction (RNNoise)
 - [ ] Keyword spotting model
 - [ ] Offline alert capability
 
-**Deliverables:**
-- App works offline for basic threats
-- Models load efficiently
-- Battery optimized
+**Status:** 0% — Deferred. All ML processing currently on server.
 
-### Phase 5: Integration & Polish (Weeks 8-9)
+### Phase 5: Integration & Polish (Weeks 8-9) — 🔄 75% COMPLETE
 
 **Goals:**
-- [ ] Online/offline sync logic
-- [ ] Emergency services integration
-- [ ] UI/UX polish
-- [ ] Performance optimization
-- [ ] Comprehensive testing
+- [ ] ~~Online/offline sync logic~~ — NOT DONE (no offline mode)
+- [ ] ~~Emergency services integration~~ — NOT DONE
+- [x] UI/UX basic (Home + Ride screens working)
+- [x] End-to-end pipeline proven on physical device
+- [ ] Comprehensive testing — MINIMAL (1 widget test)
 
-**Deliverables:**
-- Beta-ready application
-- Documentation complete
-- CI/CD pipelines working
-
-### Phase 6: Beta Testing (Weeks 10-12)
+### Phase 6: Beta Testing (Weeks 10-12) — ❌ NOT STARTED
 
 **Goals:**
 - [ ] Limited user beta
@@ -1435,9 +1433,6 @@ Response:
 - [ ] Bug fixes
 - [ ] Performance tuning
 - [ ] Security audit
-
-**Deliverables:**
-- Production-ready v2.0
 
 ---
 
@@ -1447,7 +1442,8 @@ Response:
 
 | Model | Source | License |
 |-------|--------|---------|
-| TEN VAD | [GitHub](https://github.com/TEN-framework/ten-vad) | MIT |
+| ~~TEN VAD~~ | ~~[GitHub](https://github.com/TEN-framework/ten-vad)~~ | ~~MIT~~ | *Not used — using Silero VAD instead* |
+| **Silero VAD** | [GitHub](https://github.com/snakers4/silero-vad) | MIT |
 | RNNoise | [GitHub](https://github.com/xiph/rnnoise) | BSD-3 |
 | ECAPA-TDNN | [SpeechBrain](https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb) | Apache 2.0 |
 | Whisper | [OpenAI](https://github.com/openai/whisper) | MIT |
@@ -1480,6 +1476,7 @@ Response:
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
+| 2.2 | Feb 6, 2026 | SafeRide Team | **Reality audit**: annotated all sections with actual implementation status. Corrected TEN VAD → Silero VAD, Riverpod → setState, marked on-device ML as not started, updated all component statuses. |
 | 2.1 | Feb 2, 2026 | SafeRide Team | Added comprehensive database schema section (7.4) |
 | 2.0 | Feb 2026 | SafeRide Team | Complete architecture redesign |
 | 1.0 | Jan 2026 | SafeRide Team | Initial prototype |
@@ -1496,4 +1493,4 @@ Response:
 
 ---
 
-*This document is the authoritative technical specification for SafeRide v2. All implementation decisions should align with this architecture.*
+*This document is the authoritative technical specification for SafeRide v2. All implementation decisions should align with this architecture. Sections annotated with "REALITY CHECK" reflect the gap between design and implementation as of Feb 6, 2026.*

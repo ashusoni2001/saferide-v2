@@ -254,6 +254,11 @@ class ConnectionManager:
 
         await self.broadcast_to_ride(ride_id, message)
 
+        logger.info(
+            f"[TRANSCRIPT] [{transcript.speaker_role.value}] {transcript.text}",
+            extra={"ride_id": ride_id, "confidence": transcript.confidence, "language": transcript.language},
+        )
+
         # Update stats
         for state in self._connections.get(ride_id, []):
             state.transcripts_sent += 1
@@ -285,7 +290,8 @@ class ConnectionManager:
         await self.broadcast_to_ride(ride_id, message)
 
         logger.warning(
-            f"Threat alert sent via WebSocket",
+            f"[THREAT] level={assessment.level.value} score={assessment.score:.3f} "
+            f"categories={assessment.categories} transcript=\"{assessment.transcript or ''}\"",
             extra={
                 "ride_id": ride_id,
                 "level": assessment.level.value,

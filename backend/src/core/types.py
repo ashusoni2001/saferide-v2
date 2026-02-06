@@ -119,6 +119,7 @@ class TranscriptSegment:
     confidence: float = 0.0
     language: str = "hi"
     is_final: bool = True
+    ride_id: Optional[str] = None
 
     @property
     def duration(self) -> float:
@@ -138,6 +139,7 @@ class ThreatAssessment:
     transcript: Optional[str] = None
     speaker_id: Optional[str] = None
     timestamp: float = field(default_factory=lambda: datetime.now().timestamp())
+    ride_id: Optional[str] = None
 
     def should_alert(self, threshold: float = 0.8) -> bool:
         """Check if this assessment should trigger an alert."""

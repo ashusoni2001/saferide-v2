@@ -231,7 +231,8 @@ class PipelineOrchestrator:
         self.aggregator_stage.connect(self.classifier_stage)
         logger.debug("Pipeline: Aggregator → Classifier")
 
-        # Classifier outputs to output queue (handled by _output_processor)
+        # Classifier outputs to pipeline output queue (consumed by _output_processor)
+        self.classifier_stage.output_queues.append(self._output_queue)
 
     async def start(self) -> None:
         """Start the pipeline processing."""
@@ -368,9 +369,9 @@ class PipelineOrchestrator:
         """Process output from classifier stage and invoke callbacks."""
         while self._running:
             try:
-                # Get output from classifier
+                # Get output from classifier via the pipeline output queue
                 event = await asyncio.wait_for(
-                    self.classifier_stage.input_queue.get(),
+                    self._output_queue.get(),
                     timeout=0.1,
                 )
 
@@ -380,6 +381,8 @@ class PipelineOrchestrator:
                     if self.on_transcript:
                         segment = event.data
                         if isinstance(segment, TranscriptSegment):
+                            # Attach ride_id from event to segment for callback routing
+                            segment.ride_id = event.ride_id
                             self.on_transcript(segment)
 
                 elif event.event_type == EventType.THREAT_DETECTED:
@@ -387,6 +390,8 @@ class PipelineOrchestrator:
                     if self.on_threat:
                         assessment = event.data
                         if isinstance(assessment, ThreatAssessment):
+                            # Attach ride_id from event to assessment for callback routing
+                            assessment.ride_id = event.ride_id
                             self.on_threat(assessment)
 
                 elif event.event_type == EventType.PIPELINE_ERROR:

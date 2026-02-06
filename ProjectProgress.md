@@ -1,8 +1,8 @@
 # SafeRide V2 - Project Progress Tracker
 
-> **Last Updated:** February 5, 2026 (Session 5)
+> **Last Updated:** February 6, 2026 (Session 9)
 > **Current Phase:** Phase 0 ✅ → Phase 1 ✅ → Phase 2 ✅ → Phase 3 ✅ → Phase 4 ✅ → Phase 5 ✅ → Phase 8 🔄
-> **Status:** End-to-End Integration Testing - Audio Pipeline Debugging
+> **Status:** End-to-End Pipeline PROVEN on Physical Device - Classifier Fine-tuning Next
 
 ---
 
@@ -16,9 +16,9 @@
 | Phase 3: RVFM | ✅ Complete | 100% |
 | Phase 4: API/WebSocket | ✅ Complete | 100% |
 | Phase 5: Mobile Foundation | ✅ Complete | 100% |
-| Phase 6: Mobile UI | 🔄 Partial | 50% |
+| Phase 6: Mobile UI | 🔄 Partial | 55% |
 | Phase 7: On-Device ML | Not Started | 0% |
-| Phase 8: Integration Testing | 🔄 In Progress | 40% |
+| Phase 8: Integration Testing | 🔄 In Progress | 75% |
 | Phase 9: Alert System | Not Started | 0% |
 | Phase 10: Testing | 🔄 In Progress | 30% |
 | Phase 11: Optimization | Not Started | 0% |
@@ -26,60 +26,55 @@
 
 ---
 
-## Current Session Status (Session 5)
+## Current Session Status (Session 9)
 
-### What's Working
+### What's Working (Full Pipeline PROVEN)
 - ✅ Flutter SDK installed and configured (v3.38.9)
 - ✅ Android SDK installed at `E:\Android_SDK`
 - ✅ Backend ML pipeline running with CUDA GPU acceleration
 - ✅ All ML models loaded (VAD, ASR, RVFM, Classifier, Noise Reduction)
-- ✅ Flutter app builds and deploys to Android emulator
+- ✅ Flutter app builds and deploys to Android emulator AND physical device
 - ✅ WebSocket connection establishes between app and backend
 - ✅ REST API endpoints working
+- ✅ Audio streaming from physical phone continuous and stable
+- ✅ Full pipeline: Audio → NR → VAD → ASR → RVFM → Aggregator → Classifier → WebSocket
+- ✅ Transcripts appear in mobile UI in real-time
+- ✅ Threat detection triggers alerts in mobile UI
+- ✅ SOS button and "I'm Safe" dismissal working
+- ✅ Physical device tested end-to-end (Xiaomi 21091116AI)
 
-### Current Blocker: Audio Not Flowing
-**Issue:** When the Flutter app starts recording, no audio data is being sent to the backend.
-
-**Symptoms:**
-- App shows "Recording started" but no audio chunks appear in logs
-- Backend shows "WebSocket connected" but no "Processing audio chunk" messages
-- The `_onAudioData` callback in `audio_service.dart` is not being triggered
-
-**Root Cause (Suspected):**
-- Android emulator's virtual microphone doesn't produce real audio by default
-- Need to configure emulator to use host microphone, or test on physical device
-
-**Debug Tools Added:**
-- Debug logging in `audio_service.dart` to track audio chunks
-- Debug logging in `stages.py` (VAD stage) to track speech detection
-- `test_audio_websocket.py` script to test pipeline directly (bypasses mobile app)
+### Known Issues
+- HingBERT classifier needs fine-tuning on threat data (keyword detection works, BERT is untrained)
+- ASR transcription quality mixed for Hindi (Whisper small model)
+- Mobile uses raw setState everywhere (flutter_bloc deps included but unused)
+- Emulator mic dies after ~5s (emulator limitation, not code bug — use physical device)
 
 ### To Resume Testing
 
-1. **Start Backend:**
+1. **Start Backend (Terminal 1):**
    ```bash
    cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
    conda activate saferide
    python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
    ```
+   Wait for: "ML pipeline initialized and started"
 
-2. **Test Pipeline Directly (bypasses emulator issue):**
+2. **Set up ADB reverse (run once per USB connection):**
+   ```bash
+   E:\Android_SDK\platform-tools\adb.exe reverse tcp:8000 tcp:8000
+   ```
+
+3. **Run Flutter App on Physical Device (Terminal 2):**
+   ```bash
+   cd E:\ML_WORK\ML_WORK\SafeRide-V2\mobile
+   flutter run
+   ```
+
+4. **Or Test Pipeline Directly (bypasses mobile app):**
    ```bash
    cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
    python test_audio_websocket.py
    ```
-
-3. **Or Configure Emulator Microphone:**
-   - Open emulator Extended Controls (click `...` in toolbar)
-   - Go to Microphone tab
-   - Enable "Virtual microphone uses host audio input"
-   - Restart app recording
-
-4. **Or Use Physical Device:**
-   - Enable USB debugging on phone
-   - Connect via USB
-   - Update `app_config.dart` with PC's IP address
-   - Run `flutter run`
 
 ---
 
@@ -94,14 +89,14 @@
 | ~~Test API Endpoints~~ | ~~Start server and test via Swagger~~ | P4 | ✅ Done - APIs working |
 | ~~Flutter SDK Installation~~ | ~~Install Flutter SDK~~ | P5 | ✅ Done (v3.38.9) |
 | ~~Android Studio/SDK~~ | ~~Required for Flutter builds~~ | P5 | ✅ Done (E:\Android_SDK) |
-| **🔄 Audio Pipeline Debug** | **Fix audio not flowing from app to backend** | P8 | 🔄 In Progress |
+| ~~Audio Pipeline Debug~~ | ~~Fix audio not flowing from app to backend~~ | P8 | ✅ Done (physical device) |
 | Git LFS Setup | Configure for model files | P0 | Optional - needed before committing models |
 
 ### MEDIUM PRIORITY
 
 | Item | Description | Phase | Action Required |
 |------|-------------|-------|-----------------|
-| Physical Device Testing | Test with real microphone | P8 | Recommended for reliable audio |
+| ~~Physical Device Testing~~ | ~~Test with real microphone~~ | P8 | ✅ Done (Xiaomi 21091116AI) |
 | Docker (Optional) | For containerized development | P0 | Optional - not required |
 | Model Downloads | ML models auto-download on first run | P2 | ✅ Done (~3GB downloaded) |
 
@@ -217,7 +212,7 @@
 | P5-012 | Configure build.gradle.kts | ✅ Done (desugaring, minSdk 21) |
 | P5-013 | Fix package dependencies | ✅ Done (record ^6.0.0, notifications ^18.0.0) |
 | P5-014 | Deploy to Android emulator | ✅ Done |
-| P5-015 | Test on physical Android device | 🔄 Pending (emulator microphone issue) |
+| P5-015 | Test on physical Android device | ✅ Done (Xiaomi 21091116AI via ADB reverse) |
 
 ### Phase 8: Integration Testing 🔄 (IN PROGRESS)
 
@@ -227,12 +222,12 @@
 | P8-002 | ML pipeline initializes on startup | ✅ Done (ENABLE_PIPELINE_ON_STARTUP=true) |
 | P8-003 | CUDA GPU acceleration verified | ✅ Done (RTX 4070) |
 | P8-004 | WebSocket connection established | ✅ Done |
-| P8-005 | Audio streaming from app to backend | 🔄 Debugging (emulator mic issue) |
-| P8-006 | VAD speech detection working | 🔄 Pending (needs audio) |
-| P8-007 | ASR transcription working | 🔄 Pending (needs audio) |
-| P8-008 | Threat classification working | 🔄 Pending (needs transcript) |
-| P8-009 | Results sent back to app | 🔄 Pending |
-| P8-010 | Full end-to-end test complete | 🔄 Pending |
+| P8-005 | Audio streaming from app to backend | ✅ Done (physical device, continuous) |
+| P8-006 | VAD speech detection working | ✅ Done (sample-count duration fix) |
+| P8-007 | ASR transcription working | ✅ Done (Whisper small, Hindi/English) |
+| P8-008 | Threat classification working | 🔄 Partial (keywords work, BERT untrained) |
+| P8-009 | Results sent back to app | ✅ Done (transcripts + threats in UI) |
+| P8-010 | Full end-to-end test complete | ✅ Done (physical device, Feb 6) |
 
 ---
 
@@ -603,44 +598,27 @@ User Interaction
 
 ## Next Steps
 
-### 🔄 IMMEDIATE: Complete End-to-End Audio Pipeline Test
+### 🔄 HIGH PRIORITY: HingBERT Classifier Fine-tuning
 
-**Current Blocker:** Emulator microphone not producing audio data
+The keyword-based threat detection works, but the HingBERT BERT model has untrained random weights. Fine-tuning on Hindi/Hinglish threat data is needed for accurate ML-based classification.
 
-**Option 1: Use Pipeline Test Script (Quick)**
-```bash
-cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
-python test_audio_websocket.py
-```
-This tests the backend pipeline directly by sending synthesized audio.
+**What works now:** Keyword matching detects explicit threat phrases
+**What doesn't:** BERT model produces random scores (~0.83), currently overridden to default SAFE
 
-**Option 2: Configure Emulator Microphone**
-1. Open emulator Extended Controls (click `...`)
-2. Go to Microphone → Enable host audio input
-3. Test with the Flutter app
+### MEDIUM PRIORITY: Mobile Architecture Improvements
 
-**Option 3: Use Physical Device (Most Reliable)**
-1. Enable USB debugging on Android phone
-2. Update `app_config.dart` with PC's IP address
-3. Run `flutter run` with phone connected
+1. **State Management:** Migrate from raw `setState` to BLoC/Cubit (dependencies already in pubspec.yaml)
+2. **Settings Screen:** App settings, emergency contacts configuration
+3. **Ride History:** Detailed ride history with transcripts and threat timeline
+4. **Speaker Enrollment UI:** Voice profile registration flow
+5. **Error Handling:** Proper error states and retry UX
 
-### After Audio Pipeline Works
+### MEDIUM PRIORITY: Backend Hardening
 
-1. **Verify Full Flow:**
-   - Audio captured → WebSocket → VAD → ASR → Classifier → Results back to app
-   - Transcripts appear in app
-   - Threat detection triggers alerts
-
-2. **Test with Real Speech:**
-   - Speak Hindi/Hinglish threat phrases
-   - Verify threat levels are detected
-   - Test SOS button functionality
-
-3. **Phase 6: Mobile UI Polish:**
-   - Settings screen
-   - Emergency contacts configuration
-   - Ride history with details
-   - Speaker enrollment UI
+1. **JWT Auth:** Replace dev-mode stub with real JWT authentication
+2. **Rate Limiting:** Add rate limiting to API endpoints
+3. **Alembic Migrations:** Set up proper database migration system
+4. **Whisper Async:** Move `model.transcribe()` to thread pool to unblock event loop
 
 ### Future Phases
 
@@ -699,7 +677,170 @@ docker-compose up -d
 
 ## Session Log
 
-### Session 5: February 5, 2026 (Current)
+### Session 9: February 6, 2026 (Current)
+
+**Duration:** Extended session
+
+**Objective:** Fix VAD duration bug, establish reliable physical phone testing workflow
+
+**Completed:**
+
+1. **VAD Duration Bug Fix (`stages.py`):**
+   - Whisper's synchronous `model.transcribe()` blocks the event loop for 0.5-5s
+   - This compressed wall-clock timestamps of subsequent VAD chunks, producing `duration=0.00s`
+   - Fixed by using sample-count-based duration: `len(audio) / sample_rate` instead of timestamp deltas
+   - Root cause: CPU-bound Whisper inference starves async tasks of event loop time
+
+2. **Network Discovery (Airtel Router WiFi Band Isolation):**
+   - Devices on different WiFi bands (2.4GHz vs 5GHz) cannot see each other
+   - Even with AP isolation disabled, Airtel router isolates bands
+   - Direct WiFi connection between phone and laptop unreliable
+
+3. **ADB Reverse Port Forwarding Setup:**
+   - Solution: `E:\Android_SDK\platform-tools\adb.exe reverse tcp:8000 tcp:8000`
+   - Maps phone's `127.0.0.1:8000` through USB to laptop's `localhost:8000`
+   - Mobile app uses `127.0.0.1` in `app_config.dart` — works via USB tunnel
+   - Persists per USB connection (re-run only when unplugging/replugging)
+
+4. **First Successful Physical Device E2E Test:**
+   - Device: Xiaomi 21091116AI
+   - Audio streaming continuous (no emulator ~5s dropout)
+   - Threat detection working with keyword classifier
+   - Transcripts appearing in mobile UI in real-time
+   - SOS and "I'm Safe" buttons functioning correctly
+
+**Files Modified:**
+- `backend/src/pipeline/stages.py` - Sample-count duration fix
+- `mobile/lib/core/config/app_config.dart` - URLs to 127.0.0.1:8000 for ADB reverse
+
+---
+
+### Session 8: February 6, 2026
+
+**Duration:** Extended session
+
+**Objective:** Fix mobile-backend integration bugs for end-to-end pipeline
+
+**Completed:**
+
+1. **WebSocket StreamController Lifecycle Fix (`websocket_service.dart`):**
+   - Bug: Controllers were recreated on each `connect()`, but `initState()` subscriptions held references to old dead streams
+   - Fix: Made controllers persistent `final` fields that survive connect/disconnect cycles
+
+2. **WebSocket Message Type Mapping (`websocket_service.dart`):**
+   - Bug: Backend sends `"threat_alert"` but Flutter enum expected `"threat"`
+   - Fix: Added `_typeMap` dictionary to map backend message types to enum values
+   - Also mapped: `speaker_identified`, `connection_status`, `streaming_status`, `pong`
+
+3. **Ride Screen Field Mismatches (`ride_screen.dart`):**
+   - Bug: Backend sends `speaker_role`/`transcript`, Flutter was reading `speaker`/`text`
+   - Fix: Updated field access to match backend's actual JSON keys
+
+4. **Classifier Always-Critical Fix (`classifier.py`):**
+   - Bug: Untrained HingBERT model (random weights) always produced ~0.83 threat score → CRITICAL
+   - Fix: If no keyword categories detected, default to SAFE level regardless of BERT score
+   - Keyword detection still works correctly for actual threat phrases
+
+5. **"I'm Safe" Button 404 Fix (`ride_screen.dart`):**
+   - Bug: Pipeline-detected threats don't create DB alert records, so cancel API returned 404
+   - Fix: Dismiss locally for pipeline threats (just close dialog), only call cancel API for SOS alerts
+
+6. **SOS 400 on Second Press Fix (`ride_screen.dart`):**
+   - Bug: Second SOS press hit 400 because ride already in ALERT status
+   - Fix: Handle `DioException` 400 gracefully (show feedback instead of crash)
+
+7. **Backend Logging Improvements (`websocket.py`):**
+   - Added `[TRANSCRIPT]` and `[THREAT]` log prefixes for pipeline results
+   - Makes it easy to grep for transcription and threat events in logs
+
+8. **Switched to Physical Phone:**
+   - Changed `app_config.dart` URLs from `10.0.2.2` (emulator) to `192.168.1.2` (WiFi IP)
+   - Later changed to `127.0.0.1` for ADB reverse (Session 9)
+
+**Files Modified:**
+- `mobile/lib/services/websocket_service.dart` - Persistent controllers, type mapping
+- `mobile/lib/presentation/screens/ride/ride_screen.dart` - Field names, safe dismiss, SOS handling
+- `backend/src/models/classifier.py` - Default to SAFE when no keywords detected
+- `backend/src/api/websocket.py` - Transcript/threat logging
+- `mobile/lib/core/config/app_config.dart` - Physical phone IP
+
+---
+
+### Session 7: February 6, 2026
+
+**Duration:** Medium session
+
+**Objective:** Debug emulator audio pipeline, prove full pipeline works
+
+**Completed:**
+
+1. **Emulator Microphone Investigation:**
+   - Discovered emulator DOES capture real audio initially (~5s)
+   - Audio quality: RMS=5908, MAX=15610, VAD confidence=1.000
+   - After ~5-6 seconds, audio drops to absolute zero (RMS=0.0, MAX=0) permanently
+   - Saved `debug_emulator_audio.wav` at `backend/` for playback verification
+   - Conclusion: Emulator limitation, NOT a code bug
+
+2. **Full Pipeline Proven on Initial Audio:**
+   - All stages executed successfully on the ~5s of real audio:
+   - NoiseReduction → VAD → ASR → RVFM → Aggregator → Classifier → WebSocket output
+   - Transcriptions generated, speaker embeddings extracted, threat classification ran
+   - Results delivered back through WebSocket to the mobile app
+
+**Key Finding:** The entire backend pipeline works correctly. The emulator mic limitation is the only blocker — physical device testing is required.
+
+**Files Created:**
+- `backend/debug_emulator_audio.wav` - Captured emulator audio for verification
+
+---
+
+### Session 6: February 6, 2026
+
+**Duration:** Extended session
+
+**Objective:** Fix accumulated bugs across backend and mobile
+
+**Completed:**
+
+1. **Backend `rides.py:310` Pagination Bug:**
+   - Bug: Used `len(results)` for total count instead of proper `COUNT(*)` query
+   - Fix: Added separate count query for accurate pagination totals
+
+2. **Backend `alerts.py:194` Categories Corruption:**
+   - Bug: Alert categories being stored incorrectly
+   - Fix: Store categories in `trigger_reason` field instead
+
+3. **Backend `orchestrator.py:373` Output Processor Bug:**
+   - Bug: Output processor was reading from the wrong queue
+   - Fix: Changed to read from `_output_queue`
+
+4. **Backend `orchestrator.py` Missing ride_id:**
+   - Bug: Pipeline results didn't include ride_id, making it impossible to route results
+   - Fix: Added ride_id fields to pipeline result types
+
+5. **Mobile `widget_test.dart` Broken:**
+   - Bug: Test referenced old widget structure
+   - Fix: Updated to match actual HomeScreen implementation
+
+6. **Mobile `home_screen.dart` Hardcoded TEST123:**
+   - Bug: Ride ID hardcoded as "TEST123" for debugging
+   - Fix: Added vehicle info dialog that prompts for license plate
+
+7. **Mobile `ride_screen.dart` Stacking Alert Dialogs:**
+   - Bug: Multiple threat alerts stacked dialogs on top of each other
+   - Fix: Added guard flag to prevent showing dialog while one is already open
+
+**Files Modified:**
+- `backend/src/api/rides.py` - Pagination count fix
+- `backend/src/api/alerts.py` - Categories storage fix
+- `backend/src/pipeline/orchestrator.py` - Output queue + ride_id fixes
+- `mobile/test/widget_test.dart` - Updated to match HomeScreen
+- `mobile/lib/presentation/screens/home/home_screen.dart` - Vehicle info dialog
+- `mobile/lib/presentation/screens/ride/ride_screen.dart` - Dialog stacking guard
+
+---
+
+### Session 5: February 5, 2026
 
 **Duration:** Extended session
 
@@ -909,13 +1050,22 @@ docker-compose up -d
 
 ## Notes for Ashu
 
-### 🔄 CURRENT PRIORITY: Complete End-to-End Audio Test
+### ✅ MILESTONE: End-to-End Pipeline Proven on Physical Device
 
-Flutter is installed and working. The current focus is debugging why audio isn't flowing from the app to the backend.
+Full pipeline tested and working on Xiaomi 21091116AI. Audio streams continuously, threat detection works, transcripts appear in real-time.
 
-**Status:** WebSocket connects, but emulator microphone doesn't produce audio data.
+**Current focus:** HingBERT classifier fine-tuning and mobile architecture improvements.
 
-### Quick Start (Resume Testing)
+### Quick Start (Resume Development)
+
+**Step 0 - Connect Phone:**
+- Connect Xiaomi via USB with USB debugging enabled
+- On MIUI: also enable "USB debugging (Security settings)" and watch for install popups
+
+**Step 1 - ADB Reverse (run once per USB connection):**
+```bash
+E:\Android_SDK\platform-tools\adb.exe reverse tcp:8000 tcp:8000
+```
 
 **Terminal 1 - Backend:**
 ```bash
@@ -925,34 +1075,16 @@ python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 Wait for: "ML pipeline initialized and started"
 
-**Terminal 2 - Option A: Test Pipeline Directly (Recommended)**
+**Terminal 2 - Flutter App on Physical Device:**
+```bash
+cd E:\ML_WORK\ML_WORK\SafeRide-V2\mobile
+flutter run
+```
+
+**Alternative: Test Pipeline Directly (no phone needed):**
 ```bash
 cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
 python test_audio_websocket.py
-```
-This sends synthesized audio to test if the pipeline works, bypassing the emulator microphone issue.
-
-**Terminal 2 - Option B: Flutter App with Emulator**
-```bash
-cd E:\ML_WORK\ML_WORK\SafeRide-V2\mobile
-flutter run -d emulator-5554
-```
-Then configure emulator microphone:
-1. Click `...` in emulator toolbar (Extended Controls)
-2. Go to Microphone tab
-3. Enable "Virtual microphone uses host audio input"
-4. Start a ride in the app
-
-**Terminal 2 - Option C: Flutter App with Physical Device**
-```bash
-# Connect phone with USB debugging enabled
-flutter devices  # Verify phone listed
-
-# Update API URL (IMPORTANT!)
-# Edit mobile/lib/core/config/app_config.dart
-# Change to your PC's IP: static const String apiBaseUrl = 'http://YOUR_IP:8000';
-
-flutter run
 ```
 
 ### Environment Details
@@ -968,16 +1100,21 @@ flutter run
 | Backend URL | http://localhost:8000 |
 | WebSocket URL | ws://localhost:8000/ws/audio/{ride_id} |
 
-### Key Files Modified in Session 5
+### Key Files Modified in Sessions 6-9
 
-| File | Change |
-|------|--------|
-| `mobile/pubspec.yaml` | record ^6.0.0, notifications ^18.0.0 |
-| `mobile/android/app/build.gradle.kts` | desugaring, minSdk 21 |
-| `mobile/android/app/src/main/AndroidManifest.xml` | All permissions |
-| `backend/src/models/vad.py` | 512-sample chunk fix |
-| `backend/.env` | ENABLE_PIPELINE_ON_STARTUP=true, LOG_LEVEL=DEBUG |
-| `backend/test_audio_websocket.py` | NEW - Pipeline test script |
+| File | Change | Session |
+|------|--------|---------|
+| `backend/src/api/rides.py` | Pagination count fix | 6 |
+| `backend/src/api/alerts.py` | Categories storage fix | 6 |
+| `backend/src/pipeline/orchestrator.py` | Output queue + ride_id fixes | 6 |
+| `backend/src/models/classifier.py` | Default SAFE when no keywords | 8 |
+| `backend/src/api/websocket.py` | Transcript/threat logging | 8 |
+| `backend/src/pipeline/stages.py` | Sample-count VAD duration fix | 9 |
+| `mobile/lib/services/websocket_service.dart` | Persistent controllers, type mapping | 8 |
+| `mobile/lib/presentation/screens/ride/ride_screen.dart` | Field names, safe dismiss, SOS, dialog guard | 6, 8 |
+| `mobile/lib/presentation/screens/home/home_screen.dart` | Vehicle info dialog | 6 |
+| `mobile/lib/core/config/app_config.dart` | URLs → 127.0.0.1 for ADB reverse | 8, 9 |
+| `mobile/test/widget_test.dart` | Match actual HomeScreen | 6 |
 
 ### Mobile App Features Implemented
 
@@ -996,18 +1133,16 @@ flutter run
 
 ### When Starting a New Session
 
-1. **Check this file** for current status and blockers (see "Current Session Status" at top)
-2. **Activate environment:** `conda activate saferide`
-3. **Start backend:**
+1. **Check this file** for current status (see "Current Session Status" at top)
+2. **Connect phone** via USB, enable USB debugging
+3. **ADB reverse:** `E:\Android_SDK\platform-tools\adb.exe reverse tcp:8000 tcp:8000`
+4. **Start backend:**
    ```bash
    cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
+   conda activate saferide
    python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
    ```
-4. **Run pipeline test (to verify backend):**
-   ```bash
-   python test_audio_websocket.py
-   ```
-5. **Or run Flutter app:**
+5. **Run Flutter app on phone:**
    ```bash
    cd E:\ML_WORK\ML_WORK\SafeRide-V2\mobile
    flutter run
@@ -1020,11 +1155,17 @@ flutter run
 | "Pipeline not running" in backend | Add `ENABLE_PIPELINE_ON_STARTUP=true` to .env |
 | CUDA not available | `pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121` |
 | VAD chunk size error | Already fixed in vad.py (512 samples) |
-| Emulator no audio | Configure emulator mic in Extended Controls OR use physical device |
+| VAD duration=0.00s | Already fixed in stages.py (sample-count duration) |
+| Emulator audio dies after ~5s | Emulator limitation — use physical device instead |
+| Phone can't reach backend over WiFi | Use ADB reverse: `adb reverse tcp:8000 tcp:8000` |
+| `adb` not recognized | Use full path: `E:\Android_SDK\platform-tools\adb.exe` |
+| ADB reverse stopped working | Re-run after unplugging/replugging USB |
+| MIUI install fails silently | Enable "USB debugging (Security settings)" + watch phone for popup |
 | WebSocket timeout | Ensure backend is running on port 8000 |
 | Flutter build errors | Run `flutter clean && flutter pub get` |
+| Classifier always shows CRITICAL | Expected — BERT is untrained, keyword detection works |
 
 ---
 
 *This document is updated after each development session.*
-*Last updated: February 5, 2026 - Session 5*
+*Last updated: February 6, 2026 - Session 9*

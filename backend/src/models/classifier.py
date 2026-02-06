@@ -277,8 +277,15 @@ class HingBERTClassifier(ThreatClassifier):
                 if prob >= threshold and cat != "safe"
             ]
 
-            # Get threat level
-            level = self._score_to_level(threat_score)
+            # If no specific threat category is confident enough, the model
+            # isn't detecting any real threat — treat as safe.
+            # This handles untrained/base models that output near-uniform
+            # probabilities, producing misleadingly high aggregate scores.
+            if not categories:
+                threat_score = probabilities.get("safe", 0.0)
+                level = ThreatLevel.SAFE
+            else:
+                level = self._score_to_level(threat_score)
 
             # Calculate confidence (max probability)
             confidence = float(probs_np.max())
