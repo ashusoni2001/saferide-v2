@@ -57,12 +57,13 @@ htmlcov/
 logs/
 *.log
 
-# Models (large files - use Git LFS or download separately)
+# Models (large files - auto-downloaded at runtime, do NOT commit)
 models/*.pt
 models/*.onnx
 models/*.bin
 models/*.safetensors
 !models/.gitkeep
+backend/models/
 
 # Flutter / Dart
 mobile/.dart_tool/
