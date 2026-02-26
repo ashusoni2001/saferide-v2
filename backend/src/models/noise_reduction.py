@@ -76,6 +76,36 @@ class NoiseReductionModel(BaseModel):
         """
         pass
 
+    # ------ Shared helpers (used by all backends) ------
+
+    def _resample(
+        self,
+        audio: np.ndarray,
+        orig_sr: int,
+        target_sr: int,
+    ) -> np.ndarray:
+        """Resample audio to target sample rate."""
+        import scipy.signal as signal
+
+        gcd = np.gcd(orig_sr, target_sr)
+        up = target_sr // gcd
+        down = orig_sr // gcd
+
+        return signal.resample_poly(audio, up, down).astype(np.float32)
+
+    def _estimate_snr_improvement(
+        self,
+        original: np.ndarray,
+        cleaned: np.ndarray,
+    ) -> float:
+        """Estimate SNR improvement in dB."""
+        original_energy = np.sum(original ** 2) + 1e-10
+        diff_energy = np.sum((original - cleaned) ** 2) + 1e-10
+
+        snr_improvement = 10 * np.log10(original_energy / diff_energy)
+
+        return float(np.clip(snr_improvement, 0, 30))
+
 
 class RNNoiseONNX(NoiseReductionModel):
     """
@@ -282,37 +312,6 @@ class RNNoiseONNX(NoiseReductionModel):
         if self._state is not None:
             self._state = np.zeros_like(self._state)
 
-    def _resample(
-        self,
-        audio: np.ndarray,
-        orig_sr: int,
-        target_sr: int,
-    ) -> np.ndarray:
-        """Resample audio to target sample rate."""
-        import scipy.signal as signal
-
-        # Calculate resampling ratio
-        gcd = np.gcd(orig_sr, target_sr)
-        up = target_sr // gcd
-        down = orig_sr // gcd
-
-        return signal.resample_poly(audio, up, down).astype(np.float32)
-
-    def _estimate_snr_improvement(
-        self,
-        original: np.ndarray,
-        cleaned: np.ndarray,
-    ) -> float:
-        """Estimate SNR improvement in dB."""
-        # Simple energy-based estimation
-        original_energy = np.sum(original ** 2) + 1e-10
-        diff_energy = np.sum((original - cleaned) ** 2) + 1e-10
-
-        # Rough estimate: removed energy is assumed to be noise
-        snr_improvement = 10 * np.log10(original_energy / diff_energy)
-
-        return float(np.clip(snr_improvement, 0, 30))  # Reasonable range
-
 
 class SpectralNoiseReduction(NoiseReductionModel):
     """
@@ -454,19 +453,6 @@ class SpectralNoiseReduction(NoiseReductionModel):
         except Exception as e:
             logger.error(f"Spectral noise reduction failed: {e}")
             raise ModelInferenceError("spectral_nr", str(e))
-
-    def _estimate_snr_improvement(
-        self,
-        original: np.ndarray,
-        cleaned: np.ndarray,
-    ) -> float:
-        """Estimate SNR improvement in dB."""
-        original_energy = np.sum(original ** 2) + 1e-10
-        diff_energy = np.sum((original - cleaned) ** 2) + 1e-10
-
-        snr_improvement = 10 * np.log10(original_energy / diff_energy)
-
-        return float(np.clip(snr_improvement, 0, 30))
 
 
 class AdaptiveNoiseReduction(NoiseReductionModel):
@@ -678,19 +664,6 @@ class AdaptiveNoiseReduction(NoiseReductionModel):
 
         return cleaned.astype(np.float32)
 
-    def _estimate_snr_improvement(
-        self,
-        original: np.ndarray,
-        cleaned: np.ndarray,
-    ) -> float:
-        """Estimate SNR improvement in dB."""
-        original_energy = np.sum(original ** 2) + 1e-10
-        diff_energy = np.sum((original - cleaned) ** 2) + 1e-10
-
-        snr_improvement = 10 * np.log10(original_energy / diff_energy)
-
-        return float(np.clip(snr_improvement, 0, 30))
-
     def update_noise_profile(self, noise_audio: np.ndarray) -> None:
         """
         Update noise profile from a known noise sample.
@@ -702,8 +675,140 @@ class AdaptiveNoiseReduction(NoiseReductionModel):
         logger.debug("Noise profile updated")
 
 
+class DeepFilterNetBackend(NoiseReductionModel):
+    """
+    DeepFilterNet3 noise reduction backend.
+
+    State-of-the-art deep learning speech enhancement that handles
+    non-stationary noise (vehicle engine, road, wind) far better than
+    spectral gating or simple adaptive methods.
+
+    Native sample rate: 48kHz — input at 16kHz is upsampled, processed,
+    and downsampled back automatically.
+
+    CPU-only inference (~50-100ms per chunk). No GPU required.
+    """
+
+    NATIVE_SAMPLE_RATE = 48000
+
+    def __init__(self, device: str = "cpu"):
+        super().__init__(
+            name="deepfilternet3",
+            version="0.5",
+            device="cpu",  # DeepFilterNet3 runs on CPU only
+            sample_rate=48000,
+        )
+        self._df_model = None
+        self._df_state = None
+
+    async def load(self) -> None:
+        """Load DeepFilterNet3 model."""
+        if self._loaded:
+            return
+
+        try:
+            from df.enhance import init_df
+
+            logger.info("Loading DeepFilterNet3 model...")
+            self._df_model, self._df_state, _ = init_df()
+            self._loaded = True
+            self._memory_mb = 50.0
+
+            logger.info("DeepFilterNet3 loaded successfully")
+
+        except Exception as e:
+            logger.error(f"Failed to load DeepFilterNet3: {e}")
+            raise ModelLoadError("deepfilternet3", str(e))
+
+    async def unload(self) -> None:
+        """Unload DeepFilterNet3 model."""
+        if not self._loaded:
+            return
+
+        self._df_model = None
+        self._df_state = None
+        self._loaded = False
+        logger.info("DeepFilterNet3 unloaded")
+
+    async def infer(
+        self,
+        audio: np.ndarray,
+        sample_rate: int = 16000,
+    ) -> NoiseReductionResult:
+        """Run noise reduction inference."""
+        return await self.reduce_noise(audio, sample_rate)
+
+    async def reduce_noise(
+        self,
+        audio: np.ndarray,
+        sample_rate: int = 16000,
+    ) -> NoiseReductionResult:
+        """
+        Reduce noise using DeepFilterNet3.
+
+        Args:
+            audio: Audio samples (float32, -1 to 1)
+            sample_rate: Input sample rate (will resample to 48kHz internally)
+
+        Returns:
+            NoiseReductionResult with cleaned audio at original sample rate
+        """
+        await self.ensure_loaded()
+
+        import time
+        import torch
+        from df.enhance import enhance
+
+        start_time = time.perf_counter()
+
+        try:
+            # Ensure float32
+            if audio.dtype != np.float32:
+                audio = audio.astype(np.float32)
+
+            # Resample to 48kHz if needed
+            if sample_rate != self.NATIVE_SAMPLE_RATE:
+                audio_48k = self._resample(audio, sample_rate, self.NATIVE_SAMPLE_RATE)
+            else:
+                audio_48k = audio
+
+            # DeepFilterNet expects torch tensor [C, T] (channels x samples)
+            audio_tensor = torch.from_numpy(audio_48k).unsqueeze(0).float()
+
+            # Run enhancement
+            enhanced_tensor = enhance(self._df_model, self._df_state, audio_tensor)
+            enhanced_48k = enhanced_tensor.squeeze(0).numpy()
+
+            # Resample back to original rate
+            if sample_rate != self.NATIVE_SAMPLE_RATE:
+                cleaned_audio = self._resample(enhanced_48k, self.NATIVE_SAMPLE_RATE, sample_rate)
+            else:
+                cleaned_audio = enhanced_48k
+
+            # Match original length exactly
+            if len(cleaned_audio) > len(audio):
+                cleaned_audio = cleaned_audio[:len(audio)]
+            elif len(cleaned_audio) < len(audio):
+                cleaned_audio = np.pad(cleaned_audio, (0, len(audio) - len(cleaned_audio)))
+
+            inference_time = (time.perf_counter() - start_time) * 1000
+            snr_improvement = self._estimate_snr_improvement(audio, cleaned_audio)
+
+            return NoiseReductionResult(
+                audio=cleaned_audio.astype(np.float32),
+                sample_rate=sample_rate,
+                noise_reduced=True,
+                snr_improvement_db=snr_improvement,
+                inference_time_ms=inference_time,
+            )
+
+        except Exception as e:
+            logger.error(f"DeepFilterNet3 inference failed: {e}")
+            raise ModelInferenceError("deepfilternet3", str(e))
+
+
 def create_noise_reduction(
-    backend: Literal["auto", "rnnoise", "spectral", "adaptive"] = "auto",
+    backend: Literal["auto", "rnnoise", "spectral", "adaptive", "deepfilternet"] = "auto",
     device: str = "cpu",
 ) -> NoiseReductionModel:
     """
@@ -711,7 +816,8 @@ def create_noise_reduction(
 
     Args:
         backend: Which backend to use
-            - "auto": Try RNNoise ONNX, fallback to spectral
+            - "auto": Try DeepFilterNet3, then RNNoise, then spectral
+            - "deepfilternet": Use DeepFilterNet3 (best quality)
             - "rnnoise": Use RNNoise ONNX (requires model file)
             - "spectral": Use noisereduce library
             - "adaptive": Use custom adaptive algorithm
@@ -720,7 +826,10 @@ def create_noise_reduction(
     Returns:
         Configured NoiseReductionModel instance
     """
-    if backend == "rnnoise":
+    if backend == "deepfilternet":
+        return DeepFilterNetBackend(device=device)
+
+    elif backend == "rnnoise":
         return RNNoiseONNX(device=device)
 
     elif backend == "spectral":
@@ -730,15 +839,21 @@ def create_noise_reduction(
         return AdaptiveNoiseReduction(device=device)
 
     elif backend == "auto":
-        # Try RNNoise first, fallback to spectral
-        rnnoise_path = settings.models_dir / "rnnoise" / "rnnoise.onnx"
+        # Priority: DeepFilterNet3 > RNNoise > Spectral (non-stationary)
+        try:
+            from df.enhance import init_df  # noqa: F401
+            logger.info("Auto-selected DeepFilterNet3 backend")
+            return DeepFilterNetBackend(device=device)
+        except ImportError:
+            pass
 
+        rnnoise_path = settings.models_dir / "rnnoise" / "rnnoise.onnx"
         if rnnoise_path.exists():
             logger.info("Auto-selected RNNoise ONNX backend")
             return RNNoiseONNX(model_path=rnnoise_path, device=device)
-        else:
-            logger.info("RNNoise ONNX not found, using spectral backend")
-            return SpectralNoiseReduction(device=device)
+
+        logger.info("Using spectral backend (non-stationary mode)")
+        return SpectralNoiseReduction(device=device, stationary=False)
 
     else:
         raise ValueError(f"Unknown noise reduction backend: {backend}")

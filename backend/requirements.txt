@@ -9,6 +9,7 @@ uvicorn[standard]>=0.27.0
 websockets>=12.0
 pydantic>=2.5.0
 python-multipart>=0.0.6
+slowapi>=0.1.9
 
 # ============================================
 # Audio Processing
@@ -32,8 +33,8 @@ onnxruntime-gpu>=1.16.0
 # ============================================
 # Speech Processing
 # ============================================
-# Whisper (faster-whisper for optimized inference)
-faster-whisper>=0.10.0
+# Whisper (faster-whisper for optimized inference, >=1.0.0 for large-v3-turbo)
+faster-whisper>=1.0.0
 
 # Speaker Embedding (ECAPA-TDNN via SpeechBrain)
 speechbrain>=0.5.16
@@ -48,9 +49,20 @@ silero-vad>=0.0.1
 # ============================================
 # Noise Reduction
 # ============================================
-# RNNoise - installed from prebuilt binaries
-# noisereduce as Python fallback
+# DeepFilterNet3 for deep learning noise reduction (Python 3.8-3.11)
+# Falls back to noisereduce (spectral) if unavailable
+deepfilternet>=0.5.0
 noisereduce>=3.0.0
+
+# ============================================
+# Authentication
+# ============================================
+PyJWT>=2.8.0
+
+# ============================================
+# Database Migrations
+# ============================================
+alembic>=1.13.0
 
 # ============================================
 # Utilities
@@ -59,6 +71,12 @@ python-dotenv>=1.0.0
 loguru>=0.7.2
 aiofiles>=23.2.1
 httpx>=0.26.0
+
+# ============================================
+# Notification Services (optional — install when needed)
+# ============================================
+# twilio>=9.0.0
+# firebase-admin>=6.0.0
 
 # ============================================
 # Development (install with: pip install -r requirements-dev.txt)

@@ -11,6 +11,10 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+from slowapi.util import get_remote_address
 
 from src.core import (
     settings,
@@ -30,8 +34,9 @@ setup_logging(
 logger = get_logger(__name__)
 
 
-# Global state for pipeline (set during startup)
+# Global state for pipeline and notification service (set during startup)
 _pipeline = None
+_notification_service = None
 
 
 def get_pipeline():
@@ -39,10 +44,15 @@ def get_pipeline():
     return _pipeline
 
 
+def get_notification_service():
+    """Get the global notification service instance."""
+    return _notification_service
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler for startup and shutdown."""
-    global _pipeline
+    global _pipeline, _notification_service
 
     logger.info(
         f"Starting {settings.app_name} v{settings.app_version}",
@@ -51,6 +61,13 @@ async def lifespan(app: FastAPI):
             "debug": settings.debug,
         },
     )
+
+    # Validate production settings
+    issues = settings.validate_production_settings()
+    for issue in issues:
+        logger.error(f"PRODUCTION CONFIG ERROR: {issue}")
+    if issues and settings.is_production:
+        raise RuntimeError(f"Unsafe production config: {'; '.join(issues)}")
 
     # Startup tasks
     try:
@@ -62,6 +79,33 @@ async def lifespan(app: FastAPI):
         from src.db import init_db
         await init_db()
         logger.info("Database initialized")
+
+        # Initialize notification service
+        from src.services.notification import (
+            NotificationService,
+            ConsoleNotificationBackend,
+            TwilioSMSBackend,
+            FCMBackend,
+        )
+
+        backends = []
+        if settings.notification_enabled:
+            backend_name = settings.notification_backend.lower()
+            if backend_name == "twilio":
+                backends.append(TwilioSMSBackend())
+            elif backend_name == "fcm":
+                backends.append(FCMBackend())
+            elif backend_name == "all":
+                backends.extend([TwilioSMSBackend(), FCMBackend()])
+
+            # Always include console backend for logging visibility
+            backends.append(ConsoleNotificationBackend())
+
+        _notification_service = NotificationService(backends)
+        logger.info(
+            "Notification service initialized",
+            extra={"backends": [type(b).__name__ for b in backends]},
+        )
 
         # Initialize ML pipeline (optional, can be deferred)
         if settings.enable_pipeline_on_startup:
@@ -121,13 +165,21 @@ app = FastAPI(
 )
 
 # ===========================================
+# Rate Limiting (60 requests/minute per IP)
+# ===========================================
+limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(SlowAPIMiddleware)
+
+# ===========================================
 # Middleware
 # ===========================================
 
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if settings.is_development else [],  # Configure for production
+    allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -301,12 +353,14 @@ from src.api import (
     rides_router,
     speakers_router,
     alerts_router,
+    emergency_contacts_router,
     websocket_router,
 )
 
 app.include_router(rides_router, prefix="/api/v1/rides", tags=["rides"])
 app.include_router(speakers_router, prefix="/api/v1/speakers", tags=["speakers"])
 app.include_router(alerts_router, prefix="/api/v1/rides", tags=["alerts"])
+app.include_router(emergency_contacts_router, prefix="/api/v1/users", tags=["emergency_contacts"])
 app.include_router(websocket_router, prefix="/ws", tags=["websocket"])
 
 

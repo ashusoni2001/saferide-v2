@@ -4,6 +4,8 @@ Automatic Speech Recognition (ASR) Models
 ASR model wrappers for transcribing speech to text.
 """
 
+import asyncio
+import re
 from abc import abstractmethod
 from pathlib import Path
 from typing import Optional
@@ -42,7 +44,7 @@ class ASRModel(BaseModel):
         name: str,
         version: str = "1.0",
         device: str = "cuda",
-        language: str = "hi",
+        language: Optional[str] = None,
     ):
         super().__init__(
             model_type=ModelType.ASR,
@@ -80,12 +82,30 @@ class WhisperASR(ASRModel):
     Uses CTranslate2 for optimized inference.
     """
 
+    # Known Whisper hallucination patterns — these appear when audio is
+    # silent, noisy, or too short for meaningful transcription.
+    HALLUCINATION_PATTERNS = [
+        re.compile(r"^(.{1,5})\1{3,}$"),           # Same short phrase repeated 4+ times
+        re.compile(r"^[\s।\.,!?\-]+$"),             # Only punctuation/whitespace
+        re.compile(r"^(Thanks for watching|Subscribe|Like and subscribe)", re.IGNORECASE),
+        re.compile(r"^(ご視聴ありがとうございました|字幕|請訂閱)"),  # Common CJK hallucinations
+        re.compile(r"^(Sottotitoli|Sous-titres|Untertitel)", re.IGNORECASE),  # Subtitle hallucinations
+    ]
+
+    # Hinglish context prompt — helps Whisper understand the domain and
+    # output style. This is style conditioning, not instruction following.
+    # Only the last 224 tokens are used by the decoder.
+    INITIAL_PROMPT = (
+        "Yeh ride mein driver aur passenger ki baatcheet hai. "
+        "Hindi aur English mixed conversation."
+    )
+
     def __init__(
         self,
-        model_size: str = "small",
+        model_size: str = "large-v3-turbo",
         device: str = "cuda",
         compute_type: str = "float16",
-        language: str = "hi",
+        language: Optional[str] = None,
     ):
         super().__init__(
             name=f"whisper_{model_size}",
@@ -131,6 +151,8 @@ class WhisperASR(ASRModel):
                 "medium": 1500,
                 "large-v2": 3000,
                 "large-v3": 3000,
+                "large-v3-turbo": 2500,
+                "turbo": 2500,
             }
             self._memory_mb = memory_estimates.get(self.model_size, 1000)
 
@@ -212,34 +234,44 @@ class WhisperASR(ASRModel):
             if audio.max() > 1.0 or audio.min() < -1.0:
                 audio = audio / max(abs(audio.max()), abs(audio.min()))
 
-            # Transcribe
-            # vad_filter=False because the pipeline already has its own VAD stage
-            # that segments speech. Double-VAD can drop valid speech.
-            segments_iter, info = self._model.transcribe(
-                audio,
-                language=language or self.language,
-                task="transcribe",
-                beam_size=5,
-                word_timestamps=False,
-                vad_filter=False,
+            # Log audio quality metrics for debugging
+            rms = float(np.sqrt(np.mean(audio ** 2)))
+            peak = float(np.max(np.abs(audio)))
+            duration_s = len(audio) / 16000
+            logger.info(
+                f"ASR input: {duration_s:.2f}s, RMS={rms:.4f}, peak={peak:.4f}, "
+                f"samples={len(audio)}"
             )
 
-            # Collect segments
-            segments = []
-            full_text_parts = []
-
-            for segment in segments_iter:
-                transcript_segment = TranscriptSegment(
-                    text=segment.text.strip(),
-                    start_time=segment.start,
-                    end_time=segment.end,
-                    confidence=segment.avg_logprob if hasattr(segment, 'avg_logprob') else 0.0,
-                    language=info.language,
+            # Skip audio that's too quiet (likely silence/noise the VAD missed)
+            if rms < 0.005:
+                logger.warning(f"ASR: skipping near-silent audio (RMS={rms:.4f})")
+                return ASRResult(
+                    text="",
+                    segments=[],
+                    language="unknown",
+                    language_probability=0.0,
+                    duration=duration_s,
+                    inference_time_ms=0.0,
                 )
-                segments.append(transcript_segment)
-                full_text_parts.append(segment.text.strip())
+
+            # Run transcription in a thread pool to avoid blocking the event loop.
+            # faster-whisper's transcribe() is synchronous/CPU-bound (0.5-5s).
+            segments, full_text_parts, info = await asyncio.to_thread(
+                self._transcribe_sync, audio, language
+            )
 
             full_text = " ".join(full_text_parts)
+
+            # Post-filter: detect and discard Whisper hallucinations
+            if full_text.strip() and self._is_hallucination(full_text):
+                logger.warning(
+                    f"ASR: filtered hallucination: \"{full_text}\" "
+                    f"(lang={info.language}, prob={info.language_probability:.2f})"
+                )
+                full_text = ""
+                segments = []
+
             inference_time = (time.perf_counter() - start_time) * 1000
 
             result = ASRResult(
@@ -266,6 +298,103 @@ class WhisperASR(ASRModel):
         except Exception as e:
             logger.error(f"Whisper transcription failed: {e}")
             raise ModelInferenceError(f"whisper_{self.model_size}", str(e))
+
+    def _transcribe_sync(
+        self,
+        audio: np.ndarray,
+        language: Optional[str],
+    ) -> tuple[list[TranscriptSegment], list[str], object]:
+        """
+        Synchronous Whisper transcription — runs in a thread pool.
+
+        Returns:
+            Tuple of (segments, full_text_parts, info)
+        """
+        # Language: use explicit hint if provided, else auto-detect (None).
+        # Empty string or None both resolve to None (auto-detect).
+        lang = language if language else (self.language if self.language else None)
+
+        segments_iter, info = self._model.transcribe(
+            audio,
+            language=lang,
+            task="transcribe",
+            beam_size=5,
+            word_timestamps=False,
+            # Do NOT use Whisper's internal VAD — Silero VAD upstream already
+            # segments speech. Double VAD cuts off speech aggressively.
+            vad_filter=False,
+            # Disable conditioning on previous text — prevents hallucination
+            # loops where Whisper repeats the same garbage phrase.
+            condition_on_previous_text=False,
+            # Filter segments where Whisper thinks there's no speech.
+            no_speech_threshold=0.6,
+            # Filter segments with very low average log probability.
+            log_prob_threshold=-1.0,
+            # Style prompt — nudges Whisper toward Hinglish output style
+            # and sets the domain context (ride conversation).
+            initial_prompt=self.INITIAL_PROMPT,
+        )
+
+        segments = []
+        full_text_parts = []
+
+        for segment in segments_iter:
+            text = segment.text.strip()
+            if not text:
+                continue
+
+            # Skip segments with very low confidence (hallucination indicator)
+            avg_logprob = segment.avg_logprob if hasattr(segment, 'avg_logprob') else 0.0
+            no_speech_prob = segment.no_speech_prob if hasattr(segment, 'no_speech_prob') else 0.0
+
+            if avg_logprob < -1.0 and no_speech_prob > 0.5:
+                logger.debug(
+                    f"ASR: skipping low-confidence segment: \"{text}\" "
+                    f"(avg_logprob={avg_logprob:.2f}, no_speech={no_speech_prob:.2f})"
+                )
+                continue
+
+            transcript_segment = TranscriptSegment(
+                text=text,
+                start_time=segment.start,
+                end_time=segment.end,
+                confidence=avg_logprob,
+                language=info.language,
+            )
+            segments.append(transcript_segment)
+            full_text_parts.append(text)
+
+        return segments, full_text_parts, info
+
+    def _is_hallucination(self, text: str) -> bool:
+        """
+        Detect common Whisper hallucination patterns.
+
+        Whisper hallucinates on silent/noisy audio, producing:
+        - Repeated phrases ("Thank you. Thank you. Thank you.")
+        - YouTube-style phrases ("Thanks for watching", "Subscribe")
+        - Foreign subtitle markers
+        - Single repeated characters
+        """
+        text = text.strip()
+        if not text:
+            return True
+
+        # Check against known hallucination patterns
+        for pattern in self.HALLUCINATION_PATTERNS:
+            if pattern.search(text):
+                return True
+
+        # Check for excessive repetition: if any word appears > 60% of all words
+        words = text.split()
+        if len(words) >= 4:
+            from collections import Counter
+            counts = Counter(words)
+            most_common_count = counts.most_common(1)[0][1]
+            if most_common_count / len(words) > 0.6:
+                return True
+
+        return False
 
     async def transcribe_with_diarization(
         self,

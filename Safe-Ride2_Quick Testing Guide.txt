@@ -1,0 +1,46 @@
+● Quick Test Guide — Physical Phone
+
+  Setup (3 terminals)
+
+  # Terminal 1: Backend
+  cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
+  conda activate saferide
+  uvicorn src.api.main:app --host 0.0.0.0 --port 8000
+
+  # Terminal 2: ADB reverse (phone plugged in via USB)
+  adb reverse tcp:8000 tcp:8000
+
+  # Terminal 3: Run app
+  cd E:\ML_WORK\ML_WORK\SafeRide-V2\mobile
+  flutter run
+
+  Test These Flows (in order)
+
+  1. Login → Enter any name + ID → tap "GET STARTED"
+  2. Start Ride → Tap "START RIDE" → enter license plate → tap "Start Ride"
+  3. Speak → Talk into mic → watch transcripts appear live
+  4. Trigger threat → Say "main tumhe maar dunga" → red AlertScreen should pop up with countdown
+  5. Tap "I'M SAFE" → goes back to ride screen
+  6. SOS → Tap the red SOS button on ride screen → confirm
+  7. End Ride → Tap "End Ride" → confirm → back to home
+  8. Settings → Tap gear icon → check "Enroll Voice" → record 5s
+  9. Logout → Settings → Logout → should go back to login screen
+  10. Kill backend during a ride → check "Connection lost" banner → restart backend → auto-reconnects
+  
+  
+VIEW TABLE IN BROWSER:
+● That would be the Alembic/SQLite viewer. You probably used this:
+
+  cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
+  python -m sqlite_web saferide.db
+
+  Or if it was the built-in SQLite browser, it might have been:
+
+  sqlite_web saferide.db
+
+  If sqlite_web isn't installed:
+
+  pip install sqlite-web
+  sqlite_web saferide.db
+
+  This opens a web UI at http://localhost:8080 where you can browse all tables and data.

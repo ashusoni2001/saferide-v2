@@ -45,13 +45,21 @@ async_session_factory = async_sessionmaker(
 
 
 async def init_db() -> None:
-    """Initialize database - create all tables."""
+    """
+    Initialize database.
+
+    Primary migration tool is Alembic (`alembic upgrade head`).
+    This fallback uses create_all() for dev convenience when the DB
+    doesn't exist yet and you haven't run Alembic.
+    """
     logger.info("Initializing database...")
 
     async with engine.begin() as conn:
         # Import all models to ensure they're registered
         from . import models  # noqa: F401
 
+        # create_all is idempotent — creates only missing tables.
+        # For schema changes, use: alembic revision --autogenerate && alembic upgrade head
         await conn.run_sync(Base.metadata.create_all)
 
     logger.info("Database initialized successfully")

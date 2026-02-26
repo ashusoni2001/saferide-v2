@@ -191,21 +191,29 @@ flutter analyze
 ### Running Tests
 
 ```bash
-# Backend tests
-cd backend
-pytest tests/ -v --cov=src
+# Backend tests (100 tests — requires conda saferide env)
+cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
+conda activate saferide
+python -m pytest tests/ -v --cov=src --cov-report=term-missing
 
-# Mobile tests
-cd mobile
+# Mobile tests (11 tests)
+cd E:\ML_WORK\ML_WORK\SafeRide-V2\mobile
 flutter test
 ```
 
-### Test Coverage Requirements
+### Current Test Coverage (Session 16)
 
-| Component | Minimum Coverage |
-|-----------|------------------|
-| Backend | 80% |
-| Mobile | 70% |
+| Component | Tests | Coverage | Notes |
+|-----------|-------|----------|-------|
+| Backend | 100 | 36% line | Core/services/notification well covered; pipeline/models at 0% |
+| Mobile | 11 | — | AlertScreen (4), RideScreen (6), LoginScreen (1) |
+
+### Test Coverage Targets
+
+| Component | Target | Current |
+|-----------|--------|---------|
+| Backend | 80% | 36% (pipeline/models need mock ML) |
+| Mobile | 70% | Partial (critical screens tested) |
 
 ---
 

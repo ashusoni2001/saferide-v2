@@ -93,6 +93,71 @@ class TestSettings:
 
         assert settings1 is settings2
 
+    def test_cors_origins_wildcard(self):
+        """Test CORS origins wildcard default."""
+        settings = Settings(_env_file=None)
+        assert settings.cors_origins_list == ["*"]
+
+    def test_cors_origins_multiple(self):
+        """Test CORS origins with multiple domains."""
+        settings = Settings(
+            _env_file=None,
+            cors_origins="https://app.example.com,https://admin.example.com",
+        )
+        assert settings.cors_origins_list == [
+            "https://app.example.com",
+            "https://admin.example.com",
+        ]
+
+    def test_cors_origins_with_spaces(self):
+        """Test CORS origins trims whitespace around entries."""
+        settings = Settings(
+            _env_file=None,
+            cors_origins="  https://a.com , https://b.com  ,  ",
+        )
+        assert settings.cors_origins_list == [
+            "https://a.com",
+            "https://b.com",
+        ]
+
+    def test_production_validator_unsafe_jwt(self):
+        """Test production validator catches default JWT secret."""
+        settings = Settings(
+            _env_file=None,
+            environment="production",
+            jwt_secret="dev-secret-change-in-production",
+        )
+        issues = settings.validate_production_settings()
+        assert any("JWT_SECRET" in i for i in issues)
+
+    def test_production_validator_unsafe_cors(self):
+        """Test production validator catches wildcard CORS."""
+        settings = Settings(
+            _env_file=None,
+            environment="production",
+            jwt_secret="a-real-production-secret-that-is-long-enough",
+            cors_origins="*",
+        )
+        issues = settings.validate_production_settings()
+        assert any("CORS" in i for i in issues)
+
+    def test_production_validator_safe_config(self):
+        """Test production validator passes with proper config."""
+        settings = Settings(
+            _env_file=None,
+            environment="production",
+            jwt_secret="a-real-production-secret-that-is-long-enough",
+            cors_origins="https://app.saferide.com",
+        )
+        issues = settings.validate_production_settings()
+        assert len(issues) == 0
+
+    def test_dev_mode_no_validation_issues(self):
+        """Test that dev mode returns no issues regardless of config."""
+        settings = Settings(_env_file=None, environment="development")
+        issues = settings.validate_production_settings()
+        assert len(issues) == 0
+
 
 # ===========================================
 # Types Tests

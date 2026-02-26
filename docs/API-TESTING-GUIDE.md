@@ -1,7 +1,7 @@
 # SafeRide V2 - API Testing Guide
 
-> **Last Updated:** February 2, 2026
-> **Backend Version:** 2.0.0
+> **Last Updated:** February 24, 2026
+> **Backend Version:** 2.1.0
 > **Base URL:** `http://localhost:8000`
 
 ---
@@ -14,9 +14,10 @@
 4. [Rides API](#4-rides-api)
 5. [Speakers API](#5-speakers-api)
 6. [Alerts API](#6-alerts-api)
-7. [WebSocket Endpoints](#7-websocket-endpoints)
-8. [Testing Workflows](#8-testing-workflows)
-9. [Troubleshooting](#9-troubleshooting)
+7. [Emergency Contacts API](#7-emergency-contacts-api)
+8. [WebSocket Endpoints](#8-websocket-endpoints)
+9. [Testing Workflows](#9-testing-workflows)
+10. [Troubleshooting](#10-troubleshooting)
 
 ---
 
@@ -572,52 +573,145 @@ Escalate an active alert to emergency services.
 
 ---
 
-## 7. WebSocket Endpoints
+## 7. Emergency Contacts API
+
+> **Added:** Session 16 (February 24, 2026)
+
+### 7.1 List Emergency Contacts
+
+**GET** `/api/v1/users/me/emergency-contacts`
+
+```bash
+curl http://localhost:8000/api/v1/users/me/emergency-contacts
+```
+
+**Response (200):**
+```json
+{
+    "contacts": [],
+    "updated_at": "2026-02-24T10:00:00Z"
+}
+```
+
+### 7.2 Set Emergency Contacts
+
+**PUT** `/api/v1/users/me/emergency-contacts`
+
+```bash
+curl -X PUT http://localhost:8000/api/v1/users/me/emergency-contacts \
+  -H "Content-Type: application/json" \
+  -d '{
+    "contacts": [
+      {
+        "name": "Mom",
+        "phone": "+919876543210",
+        "relationship": "parent"
+      },
+      {
+        "name": "Best Friend",
+        "phone": "+919123456789",
+        "relationship": "friend"
+      }
+    ]
+  }'
+```
+
+**Response (200):**
+```json
+{
+    "contacts": [
+        {
+            "name": "Mom",
+            "phone": "+919876543210",
+            "relationship": "parent"
+        },
+        {
+            "name": "Best Friend",
+            "phone": "+919123456789",
+            "relationship": "friend"
+        }
+    ],
+    "updated_at": "2026-02-24T10:05:00Z"
+}
+```
+
+**Validation:**
+- Maximum 5 contacts
+- Phone must match E.164 pattern (`^\+?[1-9]\d{6,14}$`)
+- Name: 1-100 characters
+- Relationship: max 50 characters (default: "other")
+
+### 7.3 Clear Emergency Contacts
+
+**DELETE** `/api/v1/users/me/emergency-contacts`
+
+```bash
+curl -X DELETE http://localhost:8000/api/v1/users/me/emergency-contacts
+```
+
+**Response (200):**
+```json
+{
+    "contacts": [],
+    "updated_at": "2026-02-24T10:10:00Z"
+}
+```
+
+---
+
+## 8. WebSocket Endpoints
 
 ### 7.1 Audio Streaming
 
-**WebSocket** `ws://localhost:8000/ws/audio/{ride_id}`
+**WebSocket** `ws://localhost:8000/ws/audio/{ride_id}?token={user_id_or_jwt}`
 
-Stream audio for real-time processing.
+Stream audio for real-time processing. Requires auth token as query parameter.
+
+**Security (Session 18):**
+- Token required: pass user ID or JWT as `?token=` query param
+- Ride ownership validated: only the ride owner can connect
+- Rate limited: max 10 WS connections per minute per user
+- Dev mode: `?token=test-user-id` bypasses ride ownership check
 
 **Testing with wscat:**
 ```bash
 # Install wscat
 npm install -g wscat
 
-# Connect to WebSocket
-wscat -c ws://localhost:8000/ws/audio/your-ride-id
+# Connect to WebSocket (dev mode — pass user ID as token)
+wscat -c "ws://localhost:8000/ws/audio/your-ride-id?token=test-user-id"
 ```
 
 **Message Format (JSON):**
 ```json
 {
-  "type": "audio",
-  "data": "<base64-encoded-audio-chunk>",
-  "timestamp": 1706875200000,
-  "sequence": 1
+  "type": "audio_chunk",
+  "audio_base64": "<base64-encoded-pcm16-audio>",
+  "sequence": 1,
+  "sample_rate": 16000
 }
 ```
 
 **Server Response Types:**
 - `transcript`: Transcribed text
-- `threat`: Threat assessment
-- `speaker`: Speaker identification
-- `status`: Pipeline status
+- `threat_alert`: Threat assessment
+- `speaker_identified`: Speaker identification
+- `connection_status` / `streaming_status`: Pipeline status
+- `error`: Error message
 
 ---
 
 ### 7.2 Events Stream
 
-**WebSocket** `ws://localhost:8000/ws/events/{ride_id}`
+**WebSocket** `ws://localhost:8000/ws/events/{ride_id}?token={user_id_or_jwt}`
 
-Subscribe to ride events without sending audio.
+Subscribe to ride events without sending audio. Same auth and ownership requirements as audio endpoint.
 
 ---
 
-## 8. Testing Workflows
+## 9. Testing Workflows
 
-### 8.1 Complete Ride Flow
+### 9.1 Complete Ride Flow
 
 Test the full ride lifecycle:
 
@@ -630,7 +724,7 @@ Test the full ride lifecycle:
 6. DELETE /api/v1/rides/{id}        → End ride (status: completed)
 ```
 
-### 8.2 Speaker Enrollment Flow
+### 9.2 Speaker Enrollment Flow
 
 ```
 1. POST /api/v1/speakers            → Create speaker profile
@@ -638,7 +732,7 @@ Test the full ride lifecycle:
 3. GET /api/v1/speakers/{id}        → Verify is_enrolled = true
 ```
 
-### 8.3 Alert Flow
+### 9.3 Alert Flow
 
 ```
 1. Create and start a ride
@@ -649,9 +743,9 @@ Test the full ride lifecycle:
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
-### 9.1 Common Errors
+### 10.1 Common Errors
 
 | Error | Cause | Solution |
 |-------|-------|----------|
@@ -661,11 +755,11 @@ Test the full ride lifecycle:
 | 400 Bad Request | Invalid state transition | Check ride status before action |
 | 500 Internal Error | Server error | Check server logs |
 
-### 9.2 Server Logs
+### 10.2 Server Logs
 
 View server logs in the terminal where you started the server.
 
-### 9.3 Database Reset
+### 10.3 Database Reset
 
 To reset the database (delete all data):
 
@@ -675,7 +769,7 @@ rm saferide.db
 python -m src.main  # Will recreate database
 ```
 
-### 9.4 Common Issues
+### 10.4 Common Issues
 
 **"User already has an active ride"**
 - End the existing ride first: `DELETE /api/v1/rides/{id}`

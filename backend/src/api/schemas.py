@@ -144,6 +144,31 @@ class EnrollmentStatusResponse(BaseModel):
 
 
 # ===========================================
+# Emergency Contact Schemas
+# ===========================================
+
+class EmergencyContact(BaseModel):
+    """A single emergency contact."""
+
+    name: str = Field(..., min_length=1, max_length=100)
+    phone: str = Field(..., pattern=r"^\+?[1-9]\d{6,14}$")
+    relationship: str = Field(default="other", max_length=50)
+
+
+class EmergencyContactsRequest(BaseModel):
+    """Request to set emergency contacts."""
+
+    contacts: list[EmergencyContact] = Field(..., max_length=5)
+
+
+class EmergencyContactsResponse(BaseModel):
+    """Response with emergency contacts."""
+
+    contacts: list[EmergencyContact]
+    updated_at: datetime
+
+
+# ===========================================
 # Alert Schemas
 # ===========================================
 

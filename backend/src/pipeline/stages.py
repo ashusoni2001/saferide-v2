@@ -14,6 +14,7 @@ from src.core.types import (
     EventType,
     PipelineEvent,
     AudioChunkData,
+    AudioFormat,
     TranscriptSegment,
     ThreatAssessment,
     ThreatLevel,
@@ -91,9 +92,12 @@ class NoiseReductionStage(PipelineStage):
         try:
             audio_data: AudioChunkData = event.data
 
-            # Convert bytes to numpy array
-            audio_np = np.frombuffer(audio_data.data, dtype=np.int16).astype(np.float32)
-            audio_np = audio_np / 32768.0  # Normalize to [-1, 1]
+            # Convert bytes to float32 numpy array (format-aware)
+            if audio_data.format == AudioFormat.FLOAT32:
+                audio_np = np.frombuffer(audio_data.data, dtype=np.float32)
+            else:
+                audio_np = np.frombuffer(audio_data.data, dtype=np.int16).astype(np.float32)
+                audio_np = audio_np / 32768.0  # Normalize to [-1, 1]
 
             # Apply noise reduction
             result = await self.model.reduce_noise(
@@ -101,16 +105,16 @@ class NoiseReductionStage(PipelineStage):
                 sample_rate=audio_data.sample_rate,
             )
 
-            # Convert back to bytes
-            cleaned_int16 = (result.audio * 32768.0).astype(np.int16)
-            cleaned_bytes = cleaned_int16.tobytes()
+            # Keep as float32 to avoid quantization loss (int16 round-trip).
+            # Downstream stages (VAD) detect the format and skip re-normalization.
+            cleaned_bytes = result.audio.astype(np.float32).tobytes()
 
             # Create new AudioChunkData with cleaned audio
             cleaned_audio_data = AudioChunkData(
                 data=cleaned_bytes,
                 sample_rate=audio_data.sample_rate,
                 channels=audio_data.channels,
-                format=audio_data.format,
+                format=AudioFormat.FLOAT32,
                 timestamp=audio_data.timestamp,
                 duration_ms=audio_data.duration_ms,
                 ride_id=audio_data.ride_id,
@@ -157,8 +161,11 @@ class VADStage(PipelineStage):
         self._speech_buffer: list[np.ndarray] = []
         self._silence_chunks = 0
         # Number of consecutive silence chunks before ending speech.
-        # Each chunk is ~80ms, so 7 chunks ≈ 560ms of silence required.
-        self._silence_hangover = 7
+        # Each chunk is ~100ms (audio_chunk_ms=100 in config).
+        # 18 chunks = ~1.8s of silence required before ending a segment.
+        # This merges nearby speech into longer 3-5s segments that Whisper
+        # handles much more accurately, especially for Hindi.
+        self._silence_hangover = 18
 
     async def initialize(self) -> None:
         """Initialize the VAD model."""
@@ -181,15 +188,39 @@ class VADStage(PipelineStage):
         try:
             audio_data: AudioChunkData = event.data
 
-            # Convert bytes to numpy array
-            audio_np = np.frombuffer(audio_data.data, dtype=np.int16).astype(np.float32)
-            audio_np = audio_np / 32768.0  # Normalize to [-1, 1]
+            # Convert bytes to float32 numpy array (format-aware).
+            # After NR stage: format is FLOAT32 (already normalized).
+            # Without NR: format is INT16 (needs normalization).
+            if audio_data.format == AudioFormat.FLOAT32:
+                audio_np = np.frombuffer(audio_data.data, dtype=np.float32)
+            else:
+                audio_np = np.frombuffer(audio_data.data, dtype=np.int16).astype(np.float32)
+                audio_np = audio_np / 32768.0  # Normalize to [-1, 1]
 
             # Detect speech
             is_speech, confidence = await self.model.is_speech(
                 audio_np,
                 sample_rate=audio_data.sample_rate,
             )
+
+            # Music rejection heuristic (Session 17)
+            # Borderline VAD confidence often comes from background music.
+            # Speech has high crest factor (dynamic) and moderate ZCR.
+            # Music is compressed (low crest) with low ZCR.
+            if is_speech and 0.4 <= confidence < 0.7:
+                rms = float(np.sqrt(np.mean(audio_np ** 2)))
+                if rms > 0.005:  # Only check if there's actual energy
+                    peak = float(np.max(np.abs(audio_np)))
+                    crest_factor = peak / (rms + 1e-10)
+                    zero_crossings = float(
+                        np.sum(np.diff(np.sign(audio_np)) != 0) / max(len(audio_np), 1)
+                    )
+                    if crest_factor < 3.0 and zero_crossings < 0.1:
+                        logger.debug(
+                            f"VAD: music rejection (conf={confidence:.3f}, "
+                            f"crest={crest_factor:.1f}, zcr={zero_crossings:.3f})"
+                        )
+                        is_speech = False
 
             # Debug logging for VAD decisions (log every 10th chunk)
             if hasattr(self, '_chunk_count'):
@@ -315,8 +346,9 @@ class ASRStage(PipelineStage):
             # the event loop was blocked by previous Whisper inference.
             duration = len(audio) / sample_rate
 
-            # Skip very short segments - Whisper hallucinates on <0.3s audio
-            if duration < 0.3:
+            # Skip very short segments — Whisper hallucinates on short audio
+            # and Hindi recognition is unreliable under 1 second.
+            if duration < 1.0:
                 logger.debug(f"ASR: skipping short segment ({duration:.2f}s)")
                 return None
 

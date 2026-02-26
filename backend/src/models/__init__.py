@@ -14,6 +14,7 @@ from .noise_reduction import (
     RNNoiseONNX,
     SpectralNoiseReduction,
     AdaptiveNoiseReduction,
+    DeepFilterNetBackend,
     create_noise_reduction,
 )
 
@@ -26,6 +27,7 @@ __all__ = [
     "RNNoiseONNX",
     "SpectralNoiseReduction",
     "AdaptiveNoiseReduction",
+    "DeepFilterNetBackend",
     "create_noise_reduction",
     # VAD
     "VADModel",

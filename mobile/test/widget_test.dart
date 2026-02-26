@@ -1,26 +1,30 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:saferide/main.dart';
 
 void main() {
-  testWidgets('App renders home screen with start ride button',
+  testWidgets('App renders login screen for unauthenticated user',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const SafeRideApp());
+    // Mock empty SharedPreferences (no saved auth)
+    SharedPreferences.setMockInitialValues({});
 
-    // App bar title
+    await tester.pumpWidget(
+      const ProviderScope(child: SafeRideApp()),
+    );
+
+    // Pump a frame to let the async auth check complete
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Login screen elements
     expect(find.text('SafeRide'), findsOneWidget);
+    expect(find.text('Real-time passenger safety'), findsOneWidget);
+    expect(find.text('GET STARTED'), findsOneWidget);
+    expect(find.text('Your Name'), findsOneWidget);
+    expect(find.text('User ID'), findsOneWidget);
 
-    // Start ride card text
-    expect(find.text('Start Safe Ride'), findsOneWidget);
-    expect(find.text('Begin real-time safety monitoring'), findsOneWidget);
-
-    // Start button
-    expect(find.text('START RIDE'), findsOneWidget);
-
-    // Safety status card
-    expect(find.text('System Ready'), findsOneWidget);
-
-    // Shield icon in the start ride card
+    // Shield icon on login screen
     expect(find.byIcon(Icons.shield), findsOneWidget);
   });
 }

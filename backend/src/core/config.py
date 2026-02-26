@@ -60,10 +60,10 @@ class Settings(BaseSettings):
     vad_min_silence_ms: int = Field(default=100, description="Minimum silence duration in ms")
 
     # ASR Settings
-    whisper_model: str = Field(default="small", description="Whisper model size")
+    whisper_model: str = Field(default="large-v3-turbo", description="Whisper model size")
     whisper_device: str = Field(default="cuda", description="Device for Whisper (cuda, cpu)")
     whisper_compute_type: str = Field(default="float16", description="Compute type")
-    whisper_language: str = Field(default="hi", description="Default language code")
+    whisper_language: str = Field(default="", description="Language code (empty = auto-detect)")
 
     # Speaker Embedding Settings
     speaker_model: str = Field(default="ecapa_tdnn", description="Speaker embedding model")
@@ -76,6 +76,10 @@ class Settings(BaseSettings):
     # Classification Settings
     classifier_model: str = Field(default="hingbert", description="Threat classifier model")
     classifier_device: str = Field(default="cuda", description="Device for classifier")
+    classifier_model_path: str = Field(
+        default="threat_classifier",
+        description="Path to fine-tuned threat classifier (relative to models_dir)"
+    )
 
     # ===========================================
     # Pipeline Settings
@@ -114,10 +118,43 @@ class Settings(BaseSettings):
     redis_session_ttl: int = Field(default=86400, description="Session TTL in seconds (24h)")
 
     # ===========================================
+    # JWT Authentication Settings
+    # ===========================================
+    jwt_secret: str = Field(
+        default="dev-secret-change-in-production",
+        description="JWT signing secret key"
+    )
+    jwt_algorithm: str = Field(default="HS256", description="JWT algorithm")
+    jwt_expiry_seconds: int = Field(default=86400, description="JWT token expiry (24h)")
+
+    # ===========================================
+    # CORS Settings
+    # ===========================================
+    cors_origins: str = Field(
+        default="*",
+        description="Comma-separated list of allowed CORS origins. '*' for dev only."
+    )
+
+    # ===========================================
     # Alert Settings
     # ===========================================
     alert_countdown_seconds: int = Field(default=30, description="Alert countdown before auto-trigger")
     alert_threat_threshold: float = Field(default=0.8, description="Threat score threshold for alert")
+
+    # ===========================================
+    # Notification Settings
+    # ===========================================
+    notification_backend: str = Field(default="console", description="Notification backend (console, twilio, fcm)")
+    notification_enabled: bool = Field(default=True, description="Enable notifications on alerts")
+
+    # Twilio SMS
+    twilio_account_sid: str = Field(default="", description="Twilio Account SID")
+    twilio_auth_token: str = Field(default="", description="Twilio Auth Token")
+    twilio_phone_number: str = Field(default="", description="Twilio sender phone number")
+
+    # Firebase Cloud Messaging
+    fcm_credentials_path: str = Field(default="", description="Path to FCM service account JSON")
+    fcm_project_id: str = Field(default="", description="Firebase project ID")
 
     # ===========================================
     # Logging Settings
@@ -139,7 +176,7 @@ class Settings(BaseSettings):
     @field_validator("whisper_model")
     @classmethod
     def validate_whisper_model(cls, v: str) -> str:
-        valid_models = ["tiny", "base", "small", "medium", "large-v2", "large-v3"]
+        valid_models = ["tiny", "base", "small", "medium", "large-v2", "large-v3", "large-v3-turbo", "turbo"]
         if v not in valid_models:
             raise ValueError(f"Invalid Whisper model: {v}. Must be one of {valid_models}")
         return v
@@ -170,6 +207,23 @@ class Settings(BaseSettings):
     def is_development(self) -> bool:
         """Check if running in development."""
         return self.environment.lower() == "development"
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Parse CORS origins from comma-separated string."""
+        if self.cors_origins.strip() == "*":
+            return ["*"]
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    def validate_production_settings(self) -> list[str]:
+        """Validate settings are safe for production. Call at startup."""
+        issues = []
+        if self.is_production:
+            if self.jwt_secret in ("dev-secret-change-in-production",):
+                issues.append("JWT_SECRET must be changed for production")
+            if self.cors_origins.strip() == "*":
+                issues.append("CORS_ORIGINS should not be '*' in production")
+        return issues
 
 
 @lru_cache

@@ -6,6 +6,7 @@ Dependency injection for API routes.
 
 from typing import AsyncGenerator, Optional
 
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,7 +57,7 @@ async def get_current_user_id(
     Raises:
         HTTPException: If authentication fails
     """
-    # Development bypass
+    # Development bypass — no credentials required
     if settings.is_development and not credentials:
         logger.warning("Development mode: using test user")
         return "test-user-id"
@@ -68,26 +69,44 @@ async def get_current_user_id(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    token = credentials.credentials
+
     try:
-        # TODO: Implement proper JWT validation
-        # For now, accept any token in development
         if settings.is_development:
-            # In development, token is the user ID
-            return credentials.credentials
+            # Dev mode: try JWT first, fall back to raw token as user_id
+            try:
+                payload = jwt.decode(
+                    token,
+                    settings.jwt_secret,
+                    algorithms=[settings.jwt_algorithm],
+                )
+                return payload["user_id"]
+            except (jwt.InvalidTokenError, KeyError):
+                # Dev mode: accept raw token as user_id, but reject empty
+                if not token or not token.strip():
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Empty token provided",
+                        headers={"WWW-Authenticate": "Bearer"},
+                    )
+                return token
 
-        # Production: validate JWT
-        # import jwt
-        # payload = jwt.decode(
-        #     credentials.credentials,
-        #     settings.jwt_secret,
-        #     algorithms=["HS256"],
-        # )
-        # return payload["user_id"]
+        # Production: strict JWT validation
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=[settings.jwt_algorithm],
+        )
+        return payload["user_id"]
 
-        raise AuthenticationError("JWT validation not implemented")
-
-    except Exception as e:
-        logger.error(f"Authentication failed: {e}")
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has expired",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    except jwt.InvalidTokenError as e:
+        logger.error(f"JWT validation failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication credentials",
@@ -124,3 +143,9 @@ def get_speaker_service(
 ) -> SpeakerService:
     """Get speaker service dependency."""
     return SpeakerService(db)
+
+
+def get_notification_service():
+    """Get the global notification service dependency."""
+    from src.main import get_notification_service as _get_ns
+    return _get_ns()

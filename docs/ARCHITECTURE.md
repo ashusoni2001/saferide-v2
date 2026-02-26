@@ -1,8 +1,8 @@
 # SafeRide v2 - Technical Architecture Document
 
-> **Version:** 2.2
-> **Date:** February 6, 2026
-> **Status:** Architecture Finalized + Reality Audit Applied (Session 10)
+> **Version:** 2.8
+> **Date:** February 24, 2026
+> **Status:** Tier 4 Complete (Session 16). Notification system, auto-escalation, emergency contacts, 111 tests. ~82% MVP.
 > **Authors:** SafeRide Engineering Team
 
 ---
@@ -56,7 +56,7 @@ SafeRide v1 was a prototype with significant latency issues (10-22 seconds) due 
 | **RVFM** | Real-time Voice Fingerprint Matching - A novel approach to speaker diarization achieving 30-50ms latency vs 3-5 seconds for traditional methods | Model works, but no speakers enrolled yet. Matching always returns UNKNOWN until enrollment is wired to pipeline. |
 | **Hybrid Edge-Cloud** | Critical processing on-device, enhanced analysis on server | **Server-only currently.** On-device ML (Phase 7) not started. |
 | **Parallel Pipeline** | Async event-driven architecture with concurrent stage processing | **Working.** ASR and RVFM run in parallel. |
-| **Multi-tier Threat Detection** | Keyword spotting → Audio classification → Full NLP analysis | **Keyword tier works.** HingBERT tier has untrained weights (defaults to SAFE). Audio classification not implemented. |
+| **Multi-tier Threat Detection** | Keyword spotting → Fine-tuned transformer → Full NLP analysis | **Both tiers working.** Keyword Tier 1 (<1ms) + fine-tuned HingRoBERTa Tier 2 (~12ms, F1=0.932). Audio classification not implemented. |
 
 ---
 
@@ -232,19 +232,19 @@ SafeRide provides **passive, continuous monitoring** that:
 | **Language** | Dart | 3.8.3 | Flutter native |
 | **ML Runtime** | ONNX Runtime Mobile | 1.16+ | On-device inference — **NOT IMPLEMENTED** |
 | **Audio** | record | ^6.0.0 | Audio capture (was flutter_sound, changed to record package) |
-| **State** | Riverpod / BLoC | 2.0+ | State management — **NOT USED, raw setState everywhere** |
+| **State** | Riverpod | ^2.6.1 | State management — **IMPLEMENTED (Session 14): 5 provider files, ConsumerStatefulWidgets** |
 | **Network** | dio + web_socket_channel | - | HTTP + WebSocket |
 
 ### 4.3 ML Models Stack
 
 | Component | Model | Parameters | Latency | Purpose |
 |-----------|-------|------------|---------|---------|
-| **VAD** | **Silero VAD** | ~2MB | ~13ms | Voice activity detection — **Actually using Silero, not TEN VAD** |
-| **Noise Reduction** | SpectralNR (fallback) | Python lib | ~15ms | Audio enhancement — **RNNoise ONNX model file missing, uses spectral fallback** |
+| **VAD** | **Silero VAD** | ~2MB | ~13ms | Voice activity detection — **Working. Silence hangover 1.8s for longer segments. Known issue: triggers on background music.** |
+| **Noise Reduction** | DeepFilterNet3 / Spectral | ~50MB | ~15ms | Audio enhancement — **DeepFilterNet3 available but DISABLED (resampling artifacts degrade Hindi). Pipeline runs without NR.** |
 | **Speaker ID** | ECAPA-TDNN | ~7MB | ~40ms | RVFM speaker identification — **Model works, no speakers enrolled** |
-| **ASR (Server)** | Whisper Small | 244MB | ~800ms | Full transcription — **Working, blocks event loop** |
+| **ASR (Server)** | **Whisper large-v3-turbo** | ~2.5GB | ~500-800ms | Full transcription — **Working on physical phone. Forced Hindi language. 8/12 Hinglish transcriptions excellent (Session 15).** |
 | **ASR (Mobile)** | Whisper Tiny / Vosk | 39-50MB | 500-1500ms | Offline transcription — **NOT IMPLEMENTED** |
-| **Classification** | HingBERT | ~125MB | ~75ms | Threat detection — **UNTRAINED: keyword tier works, BERT is random** |
+| **Classification** | **HingRoBERTa-Mixed** | ~1.1GB | ~12ms | Threat detection — **FINE-TUNED (Session 12): F1-macro=0.932, 6 categories, multi-label with ASL. FP rate 28% on safe text.** |
 | **Keyword Spotting** | Custom CNN | ~2MB | <50ms | Emergency phrases — **NOT IMPLEMENTED (on-device)** |
 
 ### 4.4 Infrastructure Stack
@@ -363,47 +363,93 @@ For offline capability (future):
 
 ### 5.4 Threat Classification
 
-#### Selected: HingBERT (l3cube-pune/hindi-bert-scratch)
+#### Selected: HingRoBERTa-Mixed (l3cube-pune/hing-roberta-mixed) — FINE-TUNED
 
-> **REALITY CHECK (Feb 6, 2026):** The BERT model loads but has **untrained random weights** for the classification head. Only the keyword detection tier is functional. The model needs fine-tuning on labeled Hindi/Hinglish threat data before BERT-based classification works.
+> **UPDATE (Feb 23, 2026 — Session 12):** The classifier has been **fine-tuned** on 19,735 Hindi/Hinglish samples with Asymmetric Loss. Both keyword (Tier 1) and transformer (Tier 2) tiers are fully functional. F1-macro=0.932 on combined test set.
 
-**What's actually implemented:**
+**Two-Tier Classification System:**
 
-| Tier | Status | How it works |
-|------|--------|-------------|
-| **Tier 1: Keyword Matching** | **Working** | Scans for Hindi/English threat keywords, returns immediately with 0.95 confidence |
-| **Tier 2: BERT Classification** | **Untrained** | Base Hindi-BERT loaded with `ignore_mismatched_sizes=True`. Random weights produce ~0.83 scores. Safeguard: if no keyword categories detected, defaults to SAFE. |
+| Tier | Status | How it works | Latency |
+|------|--------|-------------|---------|
+| **Tier 1: Keyword Matching** | **Working** | Scans for Hindi/English threat keywords, returns immediately with 0.95 confidence | <1ms |
+| **Tier 2: Fine-tuned Transformer** | **Working** | HingRoBERTa-Mixed with 6-class multi-label sigmoid head, per-category optimized thresholds | ~12ms |
 
-**Why HingBERT:**
+**Why HingRoBERTa-Mixed:**
 
-| Model | Hindi-English | Speed | Accuracy |
-|-------|---------------|-------|----------|
-| MuRIL | ✅ Good | Slow | High |
-| **HingBERT** | ✅ Good | Fast | **Untrained — needs fine-tuning** |
-| DistilBERT | ❌ English | Very Fast | Moderate |
-| TinyBERT | ❌ English | Fastest | Lower |
+5 models were evaluated via 5-fold cross-validation:
 
-**HingBERT selected because:**
-- L3Cube Hindi-BERT base model for Hindi-English code-mixed data
-- ONNX conversion planned for 3-5x speedup
-- **Needs: labeled threat dataset + fine-tuning to be functional**
+| Model | HuggingFace ID | CV F1-macro | Status |
+|-------|----------------|-------------|--------|
+| MuRIL | `google/muril-base-cased` | — | Failed (torch CVE) |
+| **HingRoBERTa-Mixed** | `l3cube-pune/hing-roberta-mixed` | **0.916 ± 0.002** | **Winner** |
+| XLM-RoBERTa | `FacebookAI/xlm-roberta-base` | — | Partial (serialization error) |
+| mDeBERTa v3 | `microsoft/mdeberta-v3-base` | — | Failed (torch CVE) |
+| IndicBERT v2 | `ai4bharat/IndicBERTv2-MLM-Sam-TLM` | — | Failed (torch CVE) |
 
-**Classification Labels:**
+**HingRoBERTa-Mixed selected because:**
+- XLM-RoBERTa further pre-trained on 52.93M Hinglish tweets (1.04B tokens)
+- Handles both Devanagari and Roman script (matching Whisper ASR output)
+- Most stable CV performance (std=0.002)
+- SOTA on GLUECoS Hinglish benchmarks
 
-| Level | Label | Description | Action |
-|-------|-------|-------------|--------|
-| 0 | `green` | Normal conversation | Continue monitoring |
-| 1 | `yellow` | Uncomfortable/tense | Heighten monitoring |
-| 2 | `orange` | Concerning language | Prepare alert |
-| 3 | `red` | Threatening/dangerous | Trigger alert |
+**Training Details:**
+- **Data:** 15,735 real samples (HASOC, TRAC-1, L3Cube Hindi Abusive, Jigsaw, HateXplain) + 4,000 synthetic (ride-specific scenarios)
+- **Loss:** Weighted Asymmetric Loss (γ+=0, γ-=4, clip=0.05, ENS class weights)
+- **Regularization:** Weight decay 0.01, head dropout 0.3, label smoothing 0.05, early stopping (patience=3)
+- **Hardware:** RTX 4070 Laptop GPU, fp16 mixed precision, ~35 min final training
 
-**Example Classifications:**
+**Classification Categories (6-class multi-label):**
 
-| Text | Label | Confidence |
-|------|-------|------------|
-| "कितना समय लगेगा?" (How long will it take?) | green | 0.95 |
-| "रास्ता बदल रहे हो क्या?" (Are you changing route?) | yellow | 0.78 |
-| "चुप रहो वरना..." (Stay quiet or else...) | red | 0.92 |
+| Category | Threshold | Description | Action |
+|----------|-----------|-------------|--------|
+| `safe` | 0.50 | Normal conversation | Continue monitoring |
+| `verbal_abuse` | 0.40 | Insults, profanity, derogatory language | Heighten monitoring |
+| `threat` | 0.55 | Direct threats of harm | Prepare alert |
+| `sexual_harassment` | 0.40 | Unwanted sexual comments/advances | Trigger alert |
+| `intimidation` | 0.30 | Coercion, power assertion, route deviation | Trigger alert |
+| `kidnapping` | 0.30 | Abduction indicators, locked doors, wrong route | Immediate alert |
+
+**Test Set Performance (F1-macro=0.932):**
+
+| Category | Precision | Recall | F1 | AUC |
+|----------|-----------|--------|-----|-----|
+| safe | 0.776 | 0.826 | 0.800 | 0.938 |
+| verbal_abuse | 0.834 | 0.903 | 0.867 | 0.938 |
+| threat | 0.886 | 0.976 | 0.929 | 0.999 |
+| sexual_harassment | 1.000 | 1.000 | 1.000 | 1.000 |
+| intimidation | 0.996 | 1.000 | 0.998 | 1.000 |
+| kidnapping | 0.997 | 1.000 | 0.999 | 1.000 |
+
+**Example Classifications (actual model output):**
+
+| Text | Categories | Score | Inference |
+|------|-----------|-------|-----------|
+| "kitna time lagega?" (How long?) | SAFE | 0.999 | 10ms |
+| "yeh rasta galat hai mujhe kahan le ja rahe ho" (Wrong route, where are you taking me?) | kidnapping | 1.000 | 11ms |
+| "chup raho warna bahut bura hoga" (Stay quiet or it'll be bad) | intimidation | 0.998 | 13ms |
+| "main tumhe maar dunga" (I'll beat you) | threat | 1.000 | 12ms |
+
+**Known Limitations (confirmed via manual testing, Session 13):**
+
+1. **Overfitting on synthetic categories:** sexual_harassment, intimidation, kidnapping have 0 real training/test samples. Perfect F1 scores (1.000) reflect memorized synthetic templates, not generalized understanding. Novel phrasings (e.g. "ye konsa rasta hai?" — a benign route question) incorrectly trigger kidnapping because the model pattern-matches to synthetic route-deviation templates.
+
+2. **FP rate on safe text: 28%** (target <15%). Nearly 1-in-3 safe sentences gets a false threat flag. Root cause: Asymmetric Loss (γ-=4) aggressively suppresses false negatives, which over-sensitizes the model.
+
+3. **Poor generalization to unseen phrasings:** The model performs well on sentences similar to training data but struggles with novel Hindi/Hinglish expressions not represented in the 19,735-sample training set.
+
+4. **Real `threat` precision: 0.47** on small real test set (n=28). Over-predicts threat on ambiguous real-world text.
+
+5. **Train-val loss gap:** Folds 2+3 show val loss 0.13-0.15 vs train loss 0.05 — the model is memorizing rather than generalizing, especially for synthetic categories.
+
+**Status:** Stable for MVP. Optimization deferred to Phase 11 (see IMPLEMENTATION-PLAN.md Section 13.1.4).
+
+**Optimization Roadmap (Phase 11):**
+- Source real labeled data for sexual_harassment, intimidation, kidnapping categories
+- Add diverse safe Hindi ride conversation data to reduce FP rate
+- Explore threshold tuning (raise verbal_abuse from 0.40 to 0.55+)
+- Implement post-processing: require 2+ consecutive threat detections before alerting
+- Re-evaluate with PyTorch 2.6+ to unlock MuRIL, mDeBERTa, IndicBERT comparison
+- Consider data augmentation (paraphrasing, back-translation) for underrepresented categories
 
 ---
 
@@ -959,9 +1005,19 @@ Frame size: 480 samples (30ms)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/rides/{ride_id}/alert` | Trigger manual alert |
-| PUT | `/api/rides/{ride_id}/alert/cancel` | Cancel pending alert |
-| GET | `/api/rides/{ride_id}/alerts` | Get alert history |
+| POST | `/api/v1/rides/{ride_id}/alert` | Trigger manual alert (+ notifications for HIGH+) |
+| PUT | `/api/v1/rides/{ride_id}/alert/cancel` | Cancel pending alert (+ cancel auto-escalation) |
+| GET | `/api/v1/rides/{ride_id}/alerts` | Get alert history |
+| GET | `/api/v1/rides/{ride_id}/alert/active` | Get active alert |
+| POST | `/api/v1/rides/{ride_id}/alert/escalate` | Escalate to emergency |
+
+#### Emergency Contacts (Session 16)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/v1/users/me/emergency-contacts` | List user's emergency contacts |
+| PUT | `/api/v1/users/me/emergency-contacts` | Set/replace all contacts (max 5) |
+| DELETE | `/api/v1/users/me/emergency-contacts` | Clear all contacts |
 
 ### 8.3 API Examples
 
@@ -1011,7 +1067,7 @@ Response:
 
 ## 9. Mobile Architecture
 
-> **REALITY CHECK (Feb 6, 2026):** The mobile app is a functional prototype but architecturally weak. Most directories in the planned structure are **empty scaffolding**. There is no state management (BLoC/Riverpod), no on-device ML, no local persistence, and no location tracking. The app works for the happy path (audio streaming, transcript display, SOS) using raw `setState`.
+> **Updated Feb 23, 2026 (Session 14 — Tier 3 Complete):** Mobile hardened with Riverpod state management, 6 screens, auth guard, exponential backoff WS reconnection. 19 Dart files, 0 analyzer warnings. Empty scaffolding directories deleted. No on-device ML or offline capability yet (Phase 7).
 
 ### 9.1 Flutter App Structure
 
@@ -1020,51 +1076,54 @@ Response:
 ├── 📁 lib/
 │   ├── 📁 core/
 │   │   ├── 📁 config/           # ✅ app_config.dart (URLs, audio settings)
-│   │   ├── 📁 constants/        # ❌ EMPTY
-│   │   ├── 📁 router/           # ❌ EMPTY
-│   │   ├── 📁 utils/            # ❌ EMPTY
 │   │   └── 📁 theme/            # ✅ app_theme.dart (light + dark themes)
 │   │
 │   ├── 📁 data/
-│   │   ├── 📁 models/           # ✅ ride_model.dart (Ride, Alert, Vehicle)
-│   │   ├── 📁 repositories/     # ❌ EMPTY
-│   │   └── 📁 sources/          # ❌ EMPTY
+│   │   └── 📁 models/           # ✅ ride_model.dart (Ride, Location, Vehicle)
 │   │
-│   ├── 📁 domain/
-│   │   ├── 📁 entities/         # ❌ EMPTY
-│   │   ├── 📁 repositories/     # ❌ EMPTY
-│   │   └── 📁 usecases/         # ❌ EMPTY
+│   ├── 📁 providers/            # ✅ Riverpod state management (Session 14)
+│   │   ├── service_providers.dart  # Wraps singletons (ApiService, WS, Audio)
+│   │   ├── auth_provider.dart      # AuthNotifier — login/logout/SharedPreferences
+│   │   ├── ride_provider.dart      # RideNotifier — lifecycle, transcripts, threats, GPS SOS
+│   │   ├── websocket_provider.dart # StreamProviders for WS connection + messages
+│   │   └── audio_provider.dart     # AudioNotifier — mic permission + recording state
 │   │
 │   ├── 📁 presentation/
 │   │   ├── 📁 screens/
-│   │   │   ├── 📁 home/         # ✅ home_screen.dart
-│   │   │   ├── 📁 ride/         # ✅ ride_screen.dart
-│   │   │   ├── 📁 alert/        # ❌ EMPTY
-│   │   │   ├── 📁 auth/         # ❌ EMPTY
-│   │   │   └── 📁 settings/     # ❌ EMPTY
-│   │   ├── 📁 bloc/             # ❌ EMPTY (flutter_bloc declared but unused)
-│   │   └── 📁 widgets/          # ❌ EMPTY
+│   │   │   ├── 📁 auth/         # ✅ login_screen.dart (dev-mode auth)
+│   │   │   ├── 📁 home/         # ✅ home_screen.dart (ConsumerStatefulWidget)
+│   │   │   ├── 📁 ride/         # ✅ ride_screen.dart (ConsumerStatefulWidget)
+│   │   │   ├── 📁 alert/        # ✅ alert_screen.dart (10s countdown, GPS SOS)
+│   │   │   ├── 📁 enrollment/   # ✅ enrollment_screen.dart (voice recording)
+│   │   │   └── 📁 settings/     # ✅ settings_screen.dart (user info, logout)
+│   │   └── 📁 widgets/
+│   │       └── transcript_item.dart  # ✅ Extracted transcript card widget
 │   │
 │   ├── 📁 services/
-│   │   ├── audio_service.dart   # ✅ Mic capture + WebSocket streaming
-│   │   ├── api_service.dart     # ✅ REST API client (Dio)
-│   │   └── websocket_service.dart # ✅ Real-time WebSocket
-│   │   # ml_service.dart         — NOT IMPLEMENTED
-│   │   # location_service.dart   — NOT IMPLEMENTED
-│   │   # notification_service.dart — NOT IMPLEMENTED
+│   │   ├── audio_service.dart        # ✅ Mic capture + WebSocket streaming
+│   │   ├── api_service.dart          # ✅ REST API client (Dio) + error parsing
+│   │   ├── websocket_service.dart    # ✅ Real-time WS + exponential backoff + threat notifications
+│   │   └── notification_service.dart # ✅ Local notifications on threat alerts (Session 16)
+│   │   # ml_service.dart              — NOT IMPLEMENTED (Phase 7)
+│   │   # location_service.dart        — NOT IMPLEMENTED (geolocator dep ready)
 │   │
-│   ├── 📁 features/             # ❌ EMPTY
-│   ├── 📁 shared/               # ❌ EMPTY
-│   │
-│   └── main.dart                # ✅ App entry point
+│   └── main.dart                # ✅ ProviderScope + auth guard
 │
 ├── 📁 assets/                   # No ML models, no images, no fonts (all commented out)
 ├── 📁 android/                  # ✅ Generated, permissions configured
-├── pubspec.yaml                 # ✅ 21 deps declared, only 6 actually used
-└── test/widget_test.dart        # ✅ 1 smoke test
+├── pubspec.yaml                 # ✅ 22 deps (flutter_riverpod added; cleanup deferred)
+└── test/                        # ✅ 11 widget tests (Session 16)
+    ├── widget_test.dart         # ✅ LoginScreen test
+    └── screens/
+        ├── alert_screen_test.dart # ✅ 4 AlertScreen tests
+        └── ride_screen_test.dart  # ✅ 6 RideScreen tests
 ```
 
-**Unused pubspec.yaml dependencies:** flutter_bloc, equatable, just_audio, audio_session, shared_preferences, hive, hive_flutter, flutter_svg, lottie, shimmer, geolocator, geocoding, flutter_local_notifications, uuid, path_provider
+**State Management:** Riverpod (flutter_riverpod ^2.6.1). All screens use `ConsumerStatefulWidget` or `ConsumerWidget`. Services wrapped as providers via `service_providers.dart`.
+
+**Auth Flow:** Dev-mode stub. Name + ID saved to SharedPreferences, sent as raw Bearer token (backend accepts as user_id in dev mode). Auth guard in `main.dart` routes unauthenticated users to LoginScreen.
+
+**Unused pubspec.yaml dependencies (cleanup deferred to optimization):** flutter_bloc, equatable, just_audio, audio_session, hive, hive_flutter, flutter_svg, lottie, shimmer, geocoding, uuid
 
 ### 9.2 Mobile Processing Pipeline
 
@@ -1131,7 +1190,7 @@ Response:
 | Speaker ID (RVFM) | ⚠️ Optional | ✅ Full | **Server only** — model loads but no enrolled speakers |
 | ASR | ⚠️ Lite (Phase 7) | ✅ Full | **Server only** — Whisper Small |
 | Threat Classification | ⚠️ Lite (Phase 7) | ✅ Full | **Server only** — keywords work, BERT untrained |
-| Evidence Storage | - | ✅ | **NOT IMPLEMENTED** — transcripts/threats not persisted to DB |
+| Evidence Storage | - | ✅ | **Working (Session 11)** — TranscriptLog/ThreatLog persisted via pipeline callbacks |
 
 ### 10.2 Offline Capabilities
 
@@ -1176,7 +1235,11 @@ Response:
 | Device compromise | Local model encryption, secure enclave for keys | **NOT IMPLEMENTED** |
 | Server breach | Encrypted storage, minimal PII | **NOT IMPLEMENTED** — SQLite unencrypted |
 | Replay attacks | Timestamp validation, nonce tokens | **NOT IMPLEMENTED** |
-| **Authentication** | JWT tokens | **DEV STUB** — any token accepted as user_id |
+| **Authentication** | JWT tokens | **Working (S11)** — PyJWT decode/verify, dev mode fallback to raw token. **Tightened (S18)** — empty/whitespace tokens rejected |
+| **WS Ride Ownership** | Validate ride belongs to user | **Working (S18)** — `_validate_ride_ownership()` DB check before WS accept |
+| **CORS** | Configurable origins | **Working (S18)** — `cors_origins` setting, wildcard blocked in production |
+| **Rate Limiting** | Per-IP HTTP + per-user WS | **Working (S18)** — slowapi 60/min HTTP, WS 10 connections/min |
+| **Production Guards** | Startup validation | **Working (S18)** — refuses to start with unsafe JWT secret or wildcard CORS |
 
 ### 11.3 Data Flow Security
 
@@ -1216,7 +1279,7 @@ Response:
 | End-to-end threat detection | <2s | 3s | 10-22s | **~950ms ✅ MET** |
 | Keyword detection (offline) | <100ms | 200ms | N/A | **N/A — not on-device** |
 | Audio classification (offline) | <200ms | 300ms | N/A | **N/A — not implemented** |
-| Alert trigger to notification | <500ms | 1s | 3-5s | **Not measured** |
+| Alert trigger to notification | <500ms | 1s | 3-5s | **Console backend: ~instant. SMS/push: pending API keys** |
 
 ### 12.2 Accuracy Targets
 
@@ -1224,9 +1287,10 @@ Response:
 |--------|--------|---------------|
 | VAD accuracy | >95% | **Working, not formally measured** |
 | ASR WER (Hindi) | <15% | **~12-15% estimated (Whisper Small)** |
-| Threat classification | >90% | **Keyword tier only — BERT untrained** |
-| Speaker identification | >95% | **Model capable, but 0 enrolled speakers** |
-| False positive rate | <5% | **Effectively 0% (defaults to SAFE)** |
+| Threat classification F1 | >90% | **F1-macro=0.932 ✅ (fine-tuned HingRoBERTa, Session 12)** |
+| Threat recall (safety-critical) | >80% | **threat=0.976, kidnapping=1.000 ✅** |
+| Speaker identification | >95% | **Model capable, enrollment bridge ✅ (Session 11)** |
+| False positive rate | <5% | **28% on safe text ❌ (needs improvement — see Section 5.4)** |
 
 ### 12.3 Resource Targets
 
@@ -1288,14 +1352,26 @@ Response:
 │   │   │
 │   │   └── 📁 services/
 │   │       ├── __init__.py
-│   │       ├── alert_service.py     # Alert management
-│   │       ├── storage_service.py   # Evidence storage
-│   │       └── notification_service.py
+│   │       ├── base.py               # BaseService generic CRUD
+│   │       ├── ride_service.py       # Ride lifecycle management
+│   │       ├── speaker_service.py    # RVFM matching, enrollment
+│   │       └── 📁 notification/      # ✅ Session 16
+│   │           ├── __init__.py
+│   │           ├── base.py           # NotificationBackend ABC
+│   │           ├── console.py        # Console backend (dev/test)
+│   │           ├── service.py        # NotificationService orchestrator
+│   │           ├── twilio_backend.py # Twilio SMS
+│   │           └── fcm_backend.py    # Firebase Cloud Messaging
 │   │
-│   ├── 📁 tests/
-│   │   ├── 📁 unit/
-│   │   ├── 📁 integration/
-│   │   └── 📁 e2e/
+│   ├── 📁 tests/                     # ✅ 100 tests (Session 16)
+│   │   ├── conftest.py               # Fixtures: DB, services, app, client
+│   │   ├── test_core.py              # 36 tests
+│   │   ├── test_services.py          # 18 tests
+│   │   ├── test_api_rides.py         # 11 tests
+│   │   ├── test_api_alerts.py        # 11 tests
+│   │   ├── test_api_speakers.py      # 8 tests
+│   │   ├── test_auth.py              # 5 tests
+│   │   └── test_notification.py      # 11 tests
 │   │
 │   ├── pyproject.toml
 │   ├── requirements.txt
@@ -1378,32 +1454,35 @@ Response:
 - Basic threat detection (without RVFM)
 - API documentation (Swagger)
 
-### Phase 2: RVFM Implementation (Week 3) — ✅ COMPLETE
+### Phase 2: RVFM Implementation (Week 3) — ⚠️ HONEST: 40%
 
 **Goals:**
 - [x] ECAPA-TDNN integration
 - [x] Enrollment API
-- [x] Real-time speaker matching (code complete, needs enrolled speakers)
+- [ ] ~~Real-time speaker matching~~ — **Code exists but NEVER FUNCTIONAL.** No bridge loads enrolled embeddings into the pipeline RVFM stage on ride start. Always returns UNKNOWN.
 - [x] Fingerprint storage
 
 **Deliverables:**
-- Working speaker identification model
+- ~~Working speaker identification model~~ — Model loads, embeddings extract, but matching is disconnected from enrollment DB.
 - Enrollment flow API tested
-- Integration tests passing
+- ~~Integration tests passing~~ — No integration tests exist
 
-### Phase 3: Mobile App Foundation (Weeks 4-5) — ✅ COMPLETE
+### Phase 3: Mobile App Foundation (Weeks 4-5) — ✅ COMPLETE (Session 14+16)
 
 **Goals:**
 - [x] Flutter project setup
 - [x] Audio capture service
 - [x] WebSocket client
-- [x] Basic UI screens (Home + Ride)
-- [ ] ~~State management (Riverpod)~~ — NOT DONE, using raw setState
+- [x] Basic UI screens (6 screens: Login, Home, Ride, Alert, Enrollment, Settings)
+- [x] State management (Riverpod) — 5 providers wrapping singletons
+- [x] Local notifications on threat detection (Session 16)
+- [x] 11 widget tests (Session 16)
 
 **Deliverables:**
-- App connects to backend
-- Audio streaming works (proven on physical device)
-- Receives threat notifications + transcripts
+- App connects to backend ✅
+- Audio streaming works (proven on physical device) ✅
+- Receives threat notifications + transcripts ✅
+- Local notification shown on HIGH+ threats ✅
 
 ### Phase 4: On-Device ML (Weeks 6-7) — ❌ NOT STARTED
 
@@ -1416,14 +1495,17 @@ Response:
 
 **Status:** 0% — Deferred. All ML processing currently on server.
 
-### Phase 5: Integration & Polish (Weeks 8-9) — 🔄 75% COMPLETE
+### Phase 5: Integration & Polish (Weeks 8-9) — ⚠️ HONEST: 80%
 
 **Goals:**
 - [ ] ~~Online/offline sync logic~~ — NOT DONE (no offline mode)
-- [ ] ~~Emergency services integration~~ — NOT DONE
-- [x] UI/UX basic (Home + Ride screens working)
-- [x] End-to-end pipeline proven on physical device
-- [ ] Comprehensive testing — MINIMAL (1 widget test)
+- [x] Emergency contact notification system (Session 16 — pluggable backends, auto-escalation)
+- [x] UI/UX (6 screens with Riverpod state management)
+- [x] End-to-end pipeline proven on physical device (happy path only)
+- [x] Test coverage: 111 tests (100 backend + 11 mobile) — Session 16
+- [x] **Pipeline → DB persistence** — FIXED (Session 11)
+- [x] **RVFM enrollment bridge** — FIXED (Session 11)
+- [x] **Error recovery** — FIXED (Session 14, exponential backoff, unlimited retries)
 
 ### Phase 6: Beta Testing (Weeks 10-12) — ❌ NOT STARTED
 
@@ -1447,7 +1529,7 @@ Response:
 | RNNoise | [GitHub](https://github.com/xiph/rnnoise) | BSD-3 |
 | ECAPA-TDNN | [SpeechBrain](https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb) | Apache 2.0 |
 | Whisper | [OpenAI](https://github.com/openai/whisper) | MIT |
-| HingRoBERTa | [L3Cube](https://huggingface.co/l3cube-pune/hing-roberta) | MIT |
+| **HingRoBERTa-Mixed** | [L3Cube](https://huggingface.co/l3cube-pune/hing-roberta-mixed) | MIT | *Fine-tuned for SafeRide threat classification (Session 12)* |
 
 ### 15.2 Research Papers
 
@@ -1476,6 +1558,10 @@ Response:
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
+| 2.6 | Feb 23, 2026 | SafeRide Team | **Tier 3 Mobile Hardening (Session 14)**: Rewrote Section 9.1 to reflect actual structure (19 Dart files, Riverpod providers, 6 screens, auth guard). Removed empty scaffold references. Updated unused deps list. ~68% MVP. |
+| 2.5 | Feb 23, 2026 | SafeRide Team | **Manual testing findings (Session 13)**: Expanded Section 5.4 Known Limitations with overfitting evidence from manual testing. Added optimization roadmap. Model stable for MVP, optimization deferred to Phase 11. |
+| 2.4 | Feb 23, 2026 | SafeRide Team | **Tier 2 classifier fine-tuning (Session 12)**: Updated Section 5.4 with fine-tuned HingRoBERTa-Mixed model details (F1-macro=0.932). Updated ML Models Stack (4.3), Accuracy Targets (12.2), References (15.1). Classifier is now fully operational with 6-category multi-label classification. |
+| 2.3 | Feb 10, 2026 | SafeRide Team | **Deep reality audit (Session 10)**: Full codebase analysis of all 32 backend + 9 mobile files. Recalibrated all phase completion percentages. Identified 3 critical showstoppers (DB persistence gap, RVFM enrollment bridge missing, classifier untrained). Added reality-based execution order. Honest assessment: ~45% of production MVP, not ~65%. |
 | 2.2 | Feb 6, 2026 | SafeRide Team | **Reality audit**: annotated all sections with actual implementation status. Corrected TEN VAD → Silero VAD, Riverpod → setState, marked on-device ML as not started, updated all component statuses. |
 | 2.1 | Feb 2, 2026 | SafeRide Team | Added comprehensive database schema section (7.4) |
 | 2.0 | Feb 2026 | SafeRide Team | Complete architecture redesign |
@@ -1493,4 +1579,4 @@ Response:
 
 ---
 
-*This document is the authoritative technical specification for SafeRide v2. All implementation decisions should align with this architecture. Sections annotated with "REALITY CHECK" reflect the gap between design and implementation as of Feb 6, 2026.*
+*This document is the authoritative technical specification for SafeRide v2. All implementation decisions should align with this architecture. Sections annotated with "REALITY CHECK" reflect the gap between design and implementation. Last deep audit: Feb 10, 2026 (Session 10). Classifier fine-tuned: Feb 23, 2026 (Session 12). See IMPLEMENTATION-PLAN.md Section 1.3 for the reality-based execution order.*

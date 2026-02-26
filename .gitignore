@@ -64,6 +64,8 @@ models/*.bin
 models/*.safetensors
 !models/.gitkeep
 backend/models/
+backend/training/outputs/
+backend/data/
 
 # Flutter / Dart
 mobile/.dart_tool/

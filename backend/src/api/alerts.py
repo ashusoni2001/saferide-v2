@@ -9,6 +9,7 @@ Implements:
 - P4-016: GET /api/v1/rides/{id}/alerts
 """
 
+import asyncio
 from datetime import datetime
 from typing import Optional
 
@@ -21,7 +22,8 @@ from src.core.types import RideStatus, ThreatLevel
 from src.core.exceptions import RideNotFoundError
 from src.db.models import Alert, Ride
 from src.services.ride_service import RideService
-from .deps import get_db, get_current_user_id, get_ride_service
+from src.services.notification import NotificationService
+from .deps import get_db, get_current_user_id, get_ride_service, get_notification_service
 from .schemas import (
     AlertTriggerRequest,
     AlertCancelRequest,
@@ -32,6 +34,77 @@ from .schemas import (
 logger = get_logger(__name__)
 
 router = APIRouter()
+
+# ===========================================
+# Auto-Escalation Background Tasks
+# ===========================================
+
+# Track active escalation countdown tasks so we can cancel on "I'm Safe"
+_escalation_tasks: dict[str, asyncio.Task] = {}
+
+
+def _start_escalation_countdown(
+    alert_id: str,
+    ride_id: str,
+    user_id: str,
+    notification_service: Optional[NotificationService],
+) -> None:
+    """Start a background countdown that auto-escalates if not cancelled."""
+    from src.core import settings
+
+    async def _countdown():
+        try:
+            await asyncio.sleep(settings.alert_countdown_seconds)
+
+            # Countdown expired — escalate
+            from src.db.base import async_session_factory
+
+            async with async_session_factory() as db:
+                alert = await db.get(Alert, alert_id)
+                if not alert or not alert.is_active or alert.is_cancelled:
+                    return  # Already resolved
+
+                alert.escalated_to_emergency = True
+                alert.threat_level = ThreatLevel.CRITICAL
+
+                ride = await db.get(Ride, ride_id)
+                if ride:
+                    ride.status = RideStatus.EMERGENCY
+
+                await db.commit()
+
+                logger.warning(
+                    "Alert auto-escalated after countdown",
+                    extra={
+                        "alert_id": alert_id,
+                        "ride_id": ride_id,
+                        "countdown_seconds": settings.alert_countdown_seconds,
+                    },
+                )
+
+                # Send escalation notifications
+                if notification_service:
+                    await notification_service.notify_escalation(
+                        db=db, alert_id=alert_id, ride_id=ride_id, user_id=user_id,
+                    )
+
+        except asyncio.CancelledError:
+            logger.info(
+                "Escalation countdown cancelled (user safe)",
+                extra={"alert_id": alert_id},
+            )
+        finally:
+            _escalation_tasks.pop(alert_id, None)
+
+    task = asyncio.create_task(_countdown())
+    _escalation_tasks[alert_id] = task
+
+
+def _cancel_escalation_countdown(alert_id: str) -> None:
+    """Cancel the escalation countdown for an alert (user pressed 'I'm Safe')."""
+    task = _escalation_tasks.pop(alert_id, None)
+    if task and not task.done():
+        task.cancel()
 
 
 def _alert_to_response(alert) -> AlertResponse:
@@ -68,6 +141,7 @@ async def trigger_alert(
     request: AlertTriggerRequest,
     user_id: str = Depends(get_current_user_id),
     ride_service: RideService = Depends(get_ride_service),
+    notification_service: Optional[NotificationService] = Depends(get_notification_service),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -129,6 +203,17 @@ async def trigger_alert(
         },
     )
 
+    # Send notifications for HIGH+ threats
+    if notification_service and request.threat_level in [ThreatLevel.HIGH, ThreatLevel.CRITICAL]:
+        asyncio.create_task(
+            notification_service.notify_emergency_contacts(
+                db=db, alert_id=alert.id, ride_id=ride_id, user_id=user_id,
+            )
+        )
+
+    # Start backend-side auto-escalation countdown
+    _start_escalation_countdown(alert.id, ride_id, user_id, notification_service)
+
     return _alert_to_response(alert)
 
 
@@ -189,6 +274,9 @@ async def cancel_alert(
     alert.is_cancelled = True
     alert.cancelled_by_user = True
     alert.resolved_at = datetime.utcnow()
+
+    # Cancel the auto-escalation countdown
+    _cancel_escalation_countdown(alert.id)
 
     # Store cancellation reason separately — don't pollute threat categories
     if request.reason:
@@ -321,6 +409,7 @@ async def escalate_alert(
     ride_id: str,
     user_id: str = Depends(get_current_user_id),
     ride_service: RideService = Depends(get_ride_service),
+    notification_service: Optional[NotificationService] = Depends(get_notification_service),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -368,13 +457,16 @@ async def escalate_alert(
     # Update ride status
     ride.status = RideStatus.EMERGENCY
 
-    # TODO: Trigger emergency notifications (Phase 9)
-    # - Notify emergency contacts
-    # - Call emergency services API
-    # - Send location data
-
     await db.commit()
     await db.refresh(alert)
+
+    # Send escalation notifications
+    if notification_service:
+        asyncio.create_task(
+            notification_service.notify_escalation(
+                db=db, alert_id=alert.id, ride_id=ride_id, user_id=user_id,
+            )
+        )
 
     logger.warning(
         f"Alert escalated to emergency via API",
