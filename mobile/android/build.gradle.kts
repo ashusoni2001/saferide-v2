@@ -19,6 +19,19 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+// Fix vosk_flutter namespace for AGP 8.11+ (plugin doesn't declare one)
+subprojects {
+    plugins.withId("com.android.library") {
+        val android = extensions.getByName("android")
+                as com.android.build.gradle.LibraryExtension
+        if (android.namespace.isNullOrEmpty()) {
+            android.namespace = project.group.toString().ifEmpty {
+                "org.vosk.${project.name.replace("-", "_")}"
+            }
+        }
+    }
+}
+
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }

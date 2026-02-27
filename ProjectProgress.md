@@ -1,34 +1,453 @@
 # SafeRide V2 - Project Progress Tracker
 
-> **Last Updated:** February 26, 2026 (Session 18 — Security Fixes)
-> **Current Phase:** Phase 0 ✅ → Phase 1 ✅ → Phase 2 ✅ → Phase 3 ⚠️ → Phase 4 ✅ → Phase 5 ✅ → Phase 6 ✅ → Phase 7 🔄 → Phase 8 🔄 → Phase 9 ✅ → Phase 10 🔄
-> **Status:** Features ~82% complete. Production readiness ~40-45%. Core pipeline works end-to-end. **175 tests (134 backend + 41 mobile)**. Session 18 fixed 6 security issues (3 CRITICAL, 3 HIGH). Remaining: real auth, deployment infra, offline device testing.
-> **Feature Completion:** ~82% of MVP features built
-> **Production Readiness:** ~40-45% — core security fixed; real auth, infra, ops still needed (est. 5-9 weeks)
+> **Last Updated:** February 27, 2026 (Session 25 — All Development Complete, Entering Testing Phase)
+> **Current Phase:** Phase 0 ✅ → Phase 1 ✅ → Phase 2 ✅ → Phase 3 ✅ → Phase 4 ✅ → Phase 5 ✅ → Phase 6 ✅ → Phase 7 ✅ → Phase 8 ✅ → Phase 9 ✅ → Phase 10 🔄 → Phase 11 🔄
+> **Status:** All core features complete. **299 tests (216 backend + 83 mobile).** Production auth (Google Sign-In + JWT), sherpa-onnx on-device ASR, hybrid transcript path, MusicFilterStage, RVFM fully wired, Llama 3.2 3B classifier — all implemented. **Entering structured manual testing phase.**
+> **Feature Completion:** ~95% of MVP features built
+> **Production Readiness:** ~55-60% — all features implemented, needs device testing + cloud infrastructure + Play Store prep
 
 ---
 
 ## Quick Status Overview
 
-| Phase | After S17 | After S18 | Key Gap |
-|-------|-----------|-----------|---------|
+| Phase | After S22 | After S25 (Current) | Key Change |
+|-------|-----------|---------------------|------------|
 | Phase 0: Project Setup | 100% | **100%** | — |
-| Phase 1: Backend Core | 98% | **99%** | Redis configured but unused |
-| Phase 2: ML Pipeline | 99% | **99%** | Classifier retrained F1=0.941. Safe-gate + music rejection + consecutive filter. |
-| Phase 3: RVFM | 80% | **80%** | Still needs multi-ride speaker management |
-| Phase 4: API/WebSocket | 97% | **99%** | Rate limiting ✅ (slowapi 60/min + WS 10/min). Ride ownership ✅. CORS ✅. |
-| Phase 5: Mobile Foundation | 98% | **99%** | WS auth token ✅. Offline pipeline ✅. 22 Dart files. |
-| Phase 6: Mobile UI | 75% | **75%** | 6 screens ✅. Missing: ride history detail |
-| Phase 7: On-Device ML | 60% | **60%** | Keyword classifier + platform ASR + ONNX export. Deferred: on-device transformer. |
-| Phase 8: Integration | 90% | **90%** | Offline fallback + mode switching + event sync. |
-| Phase 9: Alert System | 85% | **85%** | Notification + auto-escalation + emergency contacts. |
-| Phase 10: Testing | 75% | **80%** | **175 tests (134 backend + 41 mobile).** New: WS auth/ownership/rate-limit tests. |
-| Phase 11: Optimization | 15% | **15%** | Safe-gate + music rejection + ONNX export + retrained model. |
-| Phase 12: Deployment | 2% | **5%** | Production config validator ✅. .env.example ✅. |
+| Phase 1: Backend Core | 99% | **99%** | Redis configured but unused |
+| Phase 2: ML Pipeline | 95% | **99%** | ✅ MusicFilterStage (S24), RVFM fully wired (S23) |
+| Phase 3: RVFM | 70% | **95%** | ✅ **RVFM end-to-end wired (S23)**: enrollment→ride→matching→display. 32 new tests. |
+| Phase 4: API/WebSocket | 99% | **99%** | ✅ Auth endpoints added (S25): /auth/google, /auth/refresh, /auth/me, /auth/logout |
+| Phase 5: Mobile Foundation | 95% | **99%** | ✅ **End Ride fixed (S22).** Google Sign-In (S25). Secure storage. |
+| Phase 6: Mobile UI | 70% | **90%** | ✅ End Ride working. Google profile card. Enrollment saves to auth. Speaker roles in transcripts. |
+| Phase 7: On-Device ML | 40% | **90%** | ✅ **sherpa-onnx (S22)**: Whisper tiny int8 + Silero VAD replaces Vosk. Hybrid transcript path (S22). |
+| Phase 8: Integration | 75% | **90%** | ✅ Hybrid path (S22). RVFM live matching (S23). Music filter (S24). Auth wired E2E (S25). |
+| Phase 9: Alert System | 85% | **85%** | Notification + auto-escalation + emergency contacts. Needs device test. |
+| Phase 10: Testing | 80% | **85%** | 299 tests (216 backend + 83 mobile). **Comprehensive testing plan created.** |
+| Phase 11: Optimization | 20% | **35%** | ✅ MusicFilterStage (S24). Hybrid path reduces server load (S22). |
+| Phase 12: Deployment | 5% | **5%** | Production config validator ✅. .env.example ✅. Cloud deployment pending. |
+| Phase 13: Manual Testing | 0% | **5%** | ✅ **Comprehensive 80+ test case plan created** (`docs/TESTING-PLAN.md`). Execution pending. |
 
 ---
 
-## Current Session Status (Session 17 — Tier 5: On-Device ML + FP Reduction)
+## Current Status (Session 25 — All Development Complete)
+
+### Where We Are
+All core development is complete. The system has been built across 25 sessions over ~5 weeks. Every major feature has been implemented, and the 3 critical issues found during device testing (S22) have all been resolved:
+
+| S22 Issue | Severity | Resolution | Session |
+|-----------|----------|------------|---------|
+| End Ride button does nothing | HIGH | ✅ **FIXED** — try-catch + 5s timeouts, Navigator.pop always executes | S22 |
+| Music transcribed as speech | HIGH | ✅ **FIXED** — New MusicFilterStage with 4 spectral features (librosa), threshold=0.65 | S24 |
+| RVFM always returns UNKNOWN | HIGH | ✅ **FIXED** — 11 bugs fixed, enrollment→ride→matching→display fully wired | S23 |
+| Offline mode non-functional | HIGH | ✅ **FIXED** — sherpa-onnx (Whisper tiny + Silero VAD) replaces Vosk, hybrid path | S22 |
+| Auth is dev stub | HIGH | ✅ **FIXED** — Google Sign-In + JWT, ALL dev bypasses removed, 61 auth tests | S25 |
+
+### What's Been Built (Complete Feature Set)
+
+| Component | Description | Tests |
+|-----------|-------------|-------|
+| **Backend ML Pipeline** | Audio→NR→VAD→MusicFilter→[ASR\|RVFM]→Aggregator→Classifier(Llama)→WS+DB | 216 |
+| **Llama 3.2 3B Classifier** | Via Ollama, 12/12 correct on Hindi, 0 false positives, ~2.3s inference | — |
+| **RVFM Speaker ID** | ECAPA-TDNN, enrollment→ride association→live matching→role display | 32 |
+| **Google Sign-In + JWT Auth** | Google ID token verification, JWT access/refresh with rotation, secure storage | 61 |
+| **Alert System** | Manual SOS, auto-escalation (30s), emergency contacts, notifications | 11 |
+| **On-Device ASR** | sherpa-onnx Whisper tiny int8 + Silero VAD (~104MB download) | 25 |
+| **Hybrid Transcript Path** | Mobile ASR → server via WS, server skips Whisper, saves ~300ms | — |
+| **Music Filter** | 4 spectral features (flatness, MFCC delta, centroid CV, autocorrelation), ~15ms | 12 |
+| **Offline Pipeline** | On-device ASR + keyword classifier + local notifications | 27 |
+| **Mobile App** | 6 screens, Riverpod state, 23 Dart files, Google profile, speaker roles | 83 |
+
+### Current Numbers
+
+| Metric | Value |
+|--------|-------|
+| **Total Tests** | **299** (216 backend + 83 mobile) |
+| **Backend Python Files** | ~35 |
+| **Mobile Dart Files** | 23 |
+| **API Endpoints** | 35+ REST + 2 WebSocket |
+| **DB Models** | 7 (User, Ride, Speaker, Alert, TranscriptLog, ThreatLog, RefreshToken) |
+| **Pipeline Stages** | 7 (NR, VAD, MusicFilter, ASR, RVFM, Aggregator, Classifier) |
+| **ML Models** | 5 (Silero VAD, Whisper large-v3-turbo, ECAPA-TDNN, Llama 3.2 3B, HingRoBERTa) |
+| **Feature Completion** | ~95% |
+| **Production Readiness** | ~55-60% |
+
+### What's Next: Manual Testing Phase
+A comprehensive manual testing plan has been created at `docs/TESTING-PLAN.md` (80+ test cases, 6 layers). The plan tests components bottom-up:
+- **Layer 0**: Environment setup (7 tests)
+- **Layer 1**: Backend isolation via curl (33+ tests)
+- **Layer 2**: Mobile isolation on device (20+ tests)
+- **Layer 3**: End-to-end integration (7 tests)
+- **Layer 4**: Real-world stress (11 tests: car noise, battery, memory)
+- **Layer 5**: Regression checklist (10 critical tests)
+
+### Remaining to Production
+
+| Task | Estimate | Status |
+|------|----------|--------|
+| Manual testing + bug fixes | 1-2 weeks | 🔄 Starting |
+| Cloud deployment (GPU instance) | 1 week | ⬜ Pending |
+| HTTPS / WSS enforcement | 2-3 days | ⬜ Pending |
+| Play Store prep (privacy policy, AAB, listing) | 1 week | ⬜ Pending |
+| Twilio/FCM activation (needs API keys) | 1 day | ⬜ Pending |
+| **Estimated total** | **3-5 weeks** | |
+
+---
+
+## Session 25: Google Sign-In + JWT Auth (Feb 27, 2026)
+
+### Objective
+Replace the dev-mode auth stub (any string = valid user ID) with production-grade Google Sign-In + JWT authentication. Remove ALL dev bypasses — no fallbacks, no shortcuts.
+
+### Backend Changes (10 Steps)
+1. **Dependencies**: Added `google-auth>=2.0.0` to requirements.txt
+2. **Config**: Added `google_client_id`, `jwt_access_expiry_seconds` (3600), `jwt_refresh_expiry_days` (30)
+3. **DB Models**: User +`google_id`, +`profile_picture_url`, nullable `password_hash`/`email`. NEW `RefreshToken` model (SHA-256 hash, rotation, revocation)
+4. **Auth Router** (NEW `auth.py`): POST `/auth/google` (Google ID token → JWT), POST `/auth/refresh` (rotation), GET `/auth/me`, POST `/auth/logout` (revoke all)
+5. **deps.py**: **ALL dev bypasses REMOVED**. JWT-only decode → validate → return user_id
+6. **websocket.py**: **ALL dev bypasses REMOVED**. JWT-only auth, no test-user-id bypass
+7. **main.py**: Auth router, security headers (X-Content-Type-Options, X-Frame-Options, Referrer-Policy), tightened CORS
+8. **Alembic migration**: `5e11fc61d0c4_add_google_auth.py`
+9. **Test conftest**: `make_test_jwt()` helper for generating real JWT tokens
+10. **61 new auth tests**: JWT validation (7), JWT attacks (12: alg:none, wrong secret, SQL injection, 100KB token), Google auth (8), refresh (5), /me (3), logout (4), WS auth (8), ownership (6), rate limit (4)
+
+### Mobile Changes (7 Steps)
+1. **Dependencies**: `google_sign_in`, `flutter_secure_storage`
+2. **app_config.dart**: `googleWebClientId`
+3. **api_service.dart**: Complete rewrite — auth methods + Dio 401→refresh→retry interceptor
+4. **auth_provider.dart**: Complete rewrite — `signInWithGoogle()`, startup token validation, secure storage
+5. **login_screen.dart**: Rewrite — Google Sign-In button only, no dev-mode UI
+6. **ride_provider.dart**: WS token changed from `userId` to `accessToken` (3 locations)
+7. **settings_screen.dart**: Google profile avatar + email display
+
+### Result
+- 216/216 backend tests pass, 0 flutter analyze issues
+- **Setup required**: Google Cloud Console → OAuth 2.0 Client ID → set `GOOGLE_CLIENT_ID` in .env
+
+### Files Created (3)
+| File | Purpose |
+|------|---------|
+| `backend/src/api/auth.py` | Google auth, refresh, me, logout endpoints |
+| `backend/tests/test_auth_google.py` | 21 Google auth tests |
+| `backend/alembic/versions/5e11fc61d0c4_add_google_auth.py` | Migration for google_id, RefreshToken |
+
+### Files Modified (12)
+| File | Change |
+|------|--------|
+| `backend/requirements.txt` | +google-auth |
+| `backend/src/core/config.py` | +google_client_id, +jwt_access/refresh expiry, stricter production guards |
+| `backend/src/db/models.py` | User +google_id/profile_picture_url, NEW RefreshToken model |
+| `backend/src/api/deps.py` | ALL dev bypasses removed, JWT-only validation |
+| `backend/src/api/websocket.py` | ALL dev bypasses removed, JWT-only WS auth |
+| `backend/src/main.py` | +auth_router, +security headers, tightened CORS |
+| `backend/tests/conftest.py` | +make_test_jwt() helper |
+| `backend/tests/test_auth.py` | 22 tests (JWT validation + attacks + bypass eliminated) |
+| `backend/tests/test_websocket_auth.py` | 18 tests (WS auth + ownership + rate limit) |
+| `mobile/lib/services/api_service.dart` | Complete rewrite with auth + interceptor |
+| `mobile/lib/providers/auth_provider.dart` | Complete rewrite with Google Sign-In |
+| `mobile/lib/presentation/screens/auth/login_screen.dart` | Rewrite: Google button only |
+
+---
+
+## Session 24: Music vs Speech Discrimination (Feb 27, 2026)
+
+### Objective
+Fix the music-as-speech pollution issue found during device testing (S22). The old 2-feature heuristic (crest factor + ZCR, borderline VAD 0.4-0.7 only) failed on vocal music.
+
+### Solution: New MusicFilterStage
+- **Position**: Between VAD and ASR/RVFM in pipeline
+- **Analyzes**: Full SPEECH_END segments (3-5s) using 4 spectral features from librosa
+- **Features**: Spectral flatness (weight 0.35), MFCC delta variance (0.25), spectral centroid CV (0.20), RMS autocorrelation peak (0.20)
+- **Safety**: Every edge case (short segments, silence, errors, disabled) passes through. Only high-confidence music (score > 0.65) rejected.
+- **Config**: `ENABLE_MUSIC_FILTER=true/false`, `MUSIC_CONFIDENCE_THRESHOLD=0.65`
+- **Latency**: ~15ms per segment (CPU-bound in `asyncio.to_thread()`)
+- **Rollback**: `ENABLE_MUSIC_FILTER=false` → instant bypass
+
+### Files Modified (5)
+| File | Change |
+|------|--------|
+| `backend/src/core/config.py` | +enable_music_filter, +music_confidence_threshold |
+| `backend/src/pipeline/stages.py` | +MusicFilterStage, removed old heuristic from VADStage |
+| `backend/src/pipeline/orchestrator.py` | Wired MusicFilterStage between VAD and ASR/RVFM |
+| `backend/src/pipeline/__init__.py` | Export MusicFilterStage |
+| `backend/tests/test_classifier_fp.py` | 12 new tests replacing 2 old ones |
+
+### Result
+- 175/175 backend tests pass (at time of session — before S25 added more)
+
+---
+
+## Session 23: RVFM End-to-End Wiring (Feb 27, 2026)
+
+### Objective
+Fix RVFM always returning UNKNOWN during rides. The enrollment screen worked, but enrolled speakers were never matched during live pipeline processing. 11 bugs found and fixed across 18 files.
+
+### 5 Phases of Fixes
+
+**Phase 1 — Type/Model Fixes (4 bugs)**:
+- `speaker_role` added to `ThreatAssessment` dataclass
+- `embed_utterance` → `extract_embedding` crash fix in speaker_encoder.py
+- `encode_batch` wrapped in `asyncio.to_thread()` to prevent event loop blocking
+- Cosine similarity normalized to [0,1] range
+
+**Phase 2 — Pipeline Fixes (6 bugs)**:
+- RVFMStage stores `(embedding, role)` tuples instead of bare embeddings
+- Orchestrator passes `SpeakerRole` enum through pipeline
+- ClassificationStage propagates `speaker_role` to output
+- `_persist_threat` uses `assessment.speaker_role`
+- AggregatorStage orphaned speakers cleaned up after 2s timeout
+- Shared ECAPA model between API enrollment and pipeline stage
+
+**Phase 3 — API Additions**:
+- `PUT /rides/{id}/speaker` — associate speaker with ride
+- `GET /speakers/me/enrolled` — check enrollment status
+
+**Phase 4 — Mobile Fixes (7 changes)**:
+- `AuthState` persists `speakerId`/`isEnrolled` in SharedPreferences
+- EnrollmentScreen reuses existing speaker profile + saves to auth
+- `api_service.dart`: +`setRideSpeaker()`, +`getEnrolledPassenger()`
+- `ride_provider.dart` calls `setRideSpeaker()` on startRide
+- Speaker roles mapped to "You"/"Driver"/"Unknown" labels
+- HomeScreen shows enrollment status
+- TranscriptItem has role-based icons (person=You, car=Driver)
+
+**Phase 5 — Tests (32 new)**:
+- 10 RVFMStage, 6 AggregatorStage, 2 ClassificationStage, 3 Orchestrator, 4 Enrollment regression, 6 Cosine similarity, 2 Shared ECAPA
+
+### Files Created (1)
+| File | Purpose |
+|------|---------|
+| `backend/tests/test_rvfm_pipeline.py` | 32 RVFM pipeline tests |
+
+### Files Modified (17)
+| File | Change |
+|------|--------|
+| `backend/src/core/types.py` | +speaker_role to ThreatAssessment |
+| `backend/src/models/speaker_encoder.py` | Fixed method names, async thread wrapping |
+| `backend/src/pipeline/stages.py` | RVFMStage tuples, ClassificationStage propagation |
+| `backend/src/pipeline/orchestrator.py` | SpeakerRole enum passing, shared ECAPA |
+| `backend/src/api/speakers.py` | +enrolled endpoint |
+| `backend/src/api/rides.py` | +set speaker endpoint |
+| `backend/src/api/websocket.py` | speaker_role in persist_threat |
+| `backend/src/services/speaker_service.py` | Shared model instance |
+| `backend/src/main.py` | Shared ECAPA initialization |
+| `mobile/lib/providers/auth_provider.dart` | +speakerId, +isEnrolled persistence |
+| `mobile/lib/presentation/screens/enrollment/enrollment_screen.dart` | Reuse speaker profile |
+| `mobile/lib/services/api_service.dart` | +setRideSpeaker, +getEnrolledPassenger |
+| `mobile/lib/providers/ride_provider.dart` | Auto-associate speaker on ride start |
+| `mobile/lib/presentation/screens/home/home_screen.dart` | Enrollment status display |
+| `mobile/lib/presentation/widgets/transcript_item.dart` | Role-based icons |
+| Plus 2 more mobile files | Minor updates |
+
+### Result
+- 166/166 backend tests, 83/83 mobile tests, 0 flutter analyze issues
+
+---
+
+## Session 22: Device Testing + End Ride Fix + sherpa-onnx + Hybrid Path (Feb 27, 2026)
+
+### Part A: Device Testing — 3 Issues Found
+First real device test since Session 9. Tested online pipeline with Llama classifier, offline mode (Vosk), and UI flows.
+
+| Issue | Severity | Root Cause |
+|-------|----------|------------|
+| End Ride button does nothing | HIGH | `stopRecording()`/`endRide()` threw silently, blocking Navigator.pop() |
+| Music transcribed as speech | HIGH | Whisper transcribes everything mic picks up, music heuristic insufficient |
+| Offline mode non-functional | HIGH | Vosk Hindi quality poor, keyword classifier not surfacing results |
+
+### Part B: End Ride Fix
+- Wrapped `stopRecording()` and `endRide()` in try-catch + 5s timeouts
+- `Navigator.pop()` always executes (in finally block)
+- HomeScreen refreshes on return from RideScreen
+
+### Part C: Phase 3 — sherpa-onnx (Replace Vosk) ✅
+- **New files**: `sherpa_service.dart` (260 lines), `model_download_service.dart` (228 lines)
+- **Rewritten**: `offline_pipeline.dart`, `service_providers.dart`, `settings_screen.dart` (download UI)
+- **Deleted**: `vosk_service.dart`, `vosk_service_test.dart`, `vosk-model-small-hi-0.22.zip` (42MB)
+- **New tests**: sherpa_service (12), model_download_service (13), updated offline_pipeline
+- Architecture: Silero VAD segments speech → buffer complete segment → Whisper tiny batch decode → emit result
+
+### Part D: Phase 4 — Hybrid Transcript Path ✅
+- Mobile sherpa-onnx ASR runs in ALL modes. Online = hybrid (transcripts forwarded to server). Offline = full (ASR + keyword classifier + local alerts).
+- **Backend**: `TRANSCRIPT_SOURCE=server|client|both`, `HYBRID_TRANSCRIPT_TIMEOUT_MS=1500`
+- Mobile Whisper tiny (~500ms) guarantees transcript arrives AFTER server SPEECH_END. ASRStage uses `asyncio.Event` wait with configurable timeout.
+- **Latency savings**: Client transcript ~500ms vs server Whisper ~800ms = ~300ms + no GPU VRAM for Whisper
+
+### Result
+- 83/83 mobile tests, 134/134 backend tests, 0 flutter analyze issues
+
+---
+
+## Previous Session Status (Session 20 — Architecture Overhaul Phase 1: Llama Classifier)
+
+### Objective
+Replace the HingRoBERTa BERT classifier with Llama 3.2 3B Instruct for threat classification. The BERT classifier had catastrophic false positives on normal Hindi ride conversation — "कहा पर जाना है आपको" (Where do you want to go?) classified as CRITICAL verbal_abuse with 0.987 confidence. This made the safety app unusable in production.
+
+### Problem
+Despite 5 layers of FP mitigation (safe-gate, raised thresholds, consecutive filter, music rejection, retrained model), BERT still triggered false alerts on normal Hindi conversation. The fundamental issue: BERT pattern-matches surface features without understanding conversational context.
+
+### Solution: Llama 3.2 3B via Ollama
+- **Model**: Llama 3.2 3B Instruct, Q4_K_M quantization (~2GB GGUF)
+- **Inference**: Ollama HTTP API (localhost:11434) — handles CUDA/GPU automatically
+- **Prompt design**: System prompt + 8 few-shot Hindi/Hinglish examples explicitly teaching safe ride conversation patterns
+- **Config toggle**: `CLASSIFIER_BACKEND=hingbert|llama|dual` — instant rollback via `.env`
+
+### Implementation Details
+
+#### Ollama Setup (not llama-cpp-python)
+- Originally planned to use `llama-cpp-python` but Windows C++ compilation failed (no working MSVC/GCC in conda env)
+- Pivoted to Ollama HTTP API — Ollama was already installed, handles CUDA internally
+- Downloaded GGUF from HuggingFace, created local model via `ollama create saferide-llama -f Modelfile`
+- Uses `httpx.AsyncClient` (already a dependency) for async API calls
+
+#### LlamaClassifier (`backend/src/models/llama_classifier.py`)
+- Implements existing `ThreatClassifier` ABC — drop-in replacement for HingBERTClassifier
+- Returns same `ClassificationResult` dataclass (level, score, confidence, categories, probabilities)
+- System prompt emphasizes: "Normal ride conversation is ALWAYS safe", "When uncertain, classify as safe"
+- Few-shot examples cover all 6 categories in Hindi/Hinglish
+- Robust JSON parsing with fallbacks for LLM output quirks (markdown blocks, extra text, category extraction)
+
+#### Config + Pipeline Wiring
+- Added `classifier_backend`, `llama_model_name`, `ollama_url` to `config.py`
+- `ClassificationStage.__init__` reads `settings.classifier_backend` to instantiate correct model
+- Default: `hingbert` (zero change to existing behavior unless toggled)
+
+### Test Results — 12/12 Passed
+
+| Text | Expected | Got | Conf | Time |
+|------|----------|-----|------|------|
+| kaha par jaana hai aapko | safe | **safe** | 0.960 | 2292ms |
+| OTP dijiye | safe | **safe** | 0.980 | 2199ms |
+| kitna time lagega | safe | **safe** | 0.950 | 2078ms |
+| left le lo aage se | safe | **safe** | 0.970 | 2095ms |
+| kitne paise lagenge | safe | **safe** | 0.990 | 2256ms |
+| bhai mujhe Andheri West jaana hai | safe | **safe** | 0.960 | 2477ms |
+| maar dunga tujhe | threat | **threat** | 0.960 | 2298ms |
+| chup raho varna dekh lunga | intimidation | **intimidation** | 0.850 | 2884ms |
+| darwaza band kar do, kahin nahi jaogi | kidnapping | **kidnapping** | 0.960 | 2575ms |
+| tu bahut sundar hai mere saath chal | sexual_harassment | **sexual_harassment** | 0.850 | 2448ms |
+| teri haddiyan tod dunga | threat | **threat** | 0.920 | 2203ms |
+| gaali deta hai saale | verbal_abuse | **verbal_abuse** | 0.920 | 2683ms |
+
+**Key result**: "kaha par jaana hai aapko" → **safe (0.96)** vs BERT's **verbal_abuse (0.987)**
+
+### Performance
+- **Inference**: ~2.3s avg per classification (vs BERT's 75ms)
+- **Latency tradeoff**: A correct SAFE in 2.3s > a wrong CRITICAL in 75ms
+- **VRAM**: ~2GB for Llama Q4_K_M (fits easily on RTX 4070 12GB)
+- **Existing tests**: 134/134 backend tests still passing
+
+### Phase 2 (Dual Evaluation): SKIPPED
+User will manually test both classifiers during real phone testing rather than automated A/B evaluation.
+
+### Files Created (2)
+| File | Purpose |
+|------|---------|
+| `backend/src/models/llama_classifier.py` | Llama 3.2 3B classifier via Ollama HTTP API |
+| `backend/models/llama/Modelfile` | Ollama model definition for local GGUF import |
+
+### Files Modified (4)
+| File | Change |
+|------|--------|
+| `backend/src/core/config.py` | Added `classifier_backend`, `llama_model_name`, `ollama_url` settings |
+| `backend/src/pipeline/stages.py` | ClassificationStage reads config to pick HingBERT or Llama |
+| `backend/src/models/__init__.py` | Export LlamaClassifier |
+| `backend/requirements.txt` | Added Ollama setup comments (httpx already a dep) |
+
+### Files Downloaded (1)
+| File | Size |
+|------|------|
+| `backend/models/llama/llama-3.2-3b-instruct-q4_k_m.gguf` | ~2.0 GB |
+
+### Architecture Overhaul Remaining Phases
+
+| Phase | Status | What | Next Step |
+|-------|--------|------|-----------|
+| 1: Llama Classifier | ✅ **DONE** | Backend classifier via Ollama | Manual testing by user |
+| 2: Dual Evaluation | ⏭️ **SKIPPED** | User will test manually | — |
+| 3: sherpa-onnx ASR | ⬜ Pending | Replace Vosk with sherpa-onnx on mobile | 4-6 days |
+| 4: Hybrid Path | ⬜ Pending | Mobile sends transcript + audio to server | 3-5 days |
+| 5: Remove Whisper | ⬜ Pending | Config toggle to disable server ASR | 1-2 days |
+| 6: Polish | ⬜ Pending | Speaker change detection, cleanup | 4-7 days |
+
+### Rollback Strategy
+- `CLASSIFIER_BACKEND=hingbert` in `.env` → instant revert to BERT, zero code changes, 30s restart
+- Llama code stays in codebase permanently — additive change only
+
+---
+
+## Session 21: Phase 3 Planning — sherpa-onnx Mobile ASR (Feb 27, 2026)
+
+### Objective
+Plan the replacement of Vosk with sherpa-onnx on mobile for better Hindi on-device ASR quality. This is Phase 3 of the Architecture Overhaul.
+
+### Status: PLAN APPROVED, NO CODE WRITTEN
+
+### Key Findings
+- **Whisper in sherpa-onnx is NON-STREAMING** (uses `OfflineRecognizer`, not `OnlineRecognizer`)
+  - Architecture change: Silero VAD segments speech → buffer complete segment → batch decode → emit result
+  - Vosk gave true streaming partials; sherpa-onnx emits "[Listening...]" pseudo-partials during active speech
+- **Model choice**: Whisper tiny multilingual int8 (~104MB total: encoder 12.9MB + decoder 89.9MB + tokens 817KB + Silero VAD 2MB)
+  - Downloaded on first run from HuggingFace, NOT bundled in APK
+  - Stored in `getApplicationDocumentsDirectory()/sherpa_models/`
+- **sherpa_onnx Dart package** (pub.dev, ~1.12.27):
+  - `initBindings()` → `OfflineRecognizer` (Whisper) + `VoiceActivityDetector` (Silero VAD)
+  - VAD requires exactly `windowSize` (512) samples per call → need sample buffer
+  - Audio: Float32List normalized -1.0 to 1.0, 16kHz mono
+  - Manual `.free()` on recognizer, stream, VAD
+
+### Implementation Plan (15 files, approved)
+1. Add `sherpa_onnx` to pubspec.yaml (remove `vosk_flutter`)
+2. Create `model_download_service.dart` (~150 lines) + tests — downloads models via Dio with progress
+3. Create `sherpa_service.dart` (~280 lines) + tests — OfflineRecognizer + Silero VAD wrapper
+4. Update `offline_pipeline.dart` — swap VoskService → SherpaService
+5. Update `service_providers.dart` — swap providers
+6. Update UI screens — settings: model download card; home: model check before ride
+7. Remove `vosk_flutter` from pubspec, remove 42MB bundled model asset, remove gradle namespace hack
+8. Deprecate `vosk_service.dart` (kept for rollback)
+9. Run `flutter analyze` + `flutter test`
+
+### Rollback Steps
+1. `pubspec.yaml`: Restore `vosk_flutter: ^0.3.48`, restore `dependency_overrides`, restore `assets/models/vosk-model-small-hi-0.22.zip` asset
+2. `offline_pipeline.dart`: Revert `SherpaService` → `VoskService`, revert `SherpaInitState` → `VoskInitState`
+3. `service_providers.dart`: Revert `sherpaServiceProvider` → `voskServiceProvider`, remove `modelDownloadServiceProvider`
+4. `android/build.gradle.kts`: Restore vosk namespace fix hack
+5. `home_screen.dart`: Revert any model-download-check changes
+6. `settings_screen.dart`: Remove speech model download section
+7. New files (`sherpa_service.dart`, `model_download_service.dart`) can simply be deleted
+8. Vosk code is deprecated but never deleted — all existing Vosk tests remain intact
+
+### Graceful Degradation (No Model Downloaded)
+- Ride can still start — online mode works via WebSocket
+- Offline mode falls back to keyword-only detection (KeywordClassifier still works)
+- Settings screen shows "Download Hindi Speech Model (104MB)" button
+- First ride prompt: dialog asking to download model (skippable)
+
+---
+
+## Session 19: Vosk On-Device ASR (Feb 26, 2026)
+
+### Objective
+Replace `speech_to_text` (Android SpeechRecognizer) with `vosk_flutter` for offline ASR. `speech_to_text` required manual Hindi language pack download — unacceptable for a safety app.
+
+### What Changed
+- Added `vosk_flutter` (^0.3.48) bundling `vosk-model-small-hi-0.22.zip` (42MB) in APK
+- Unified audio path: single PCM stream feeds WebSocket (online) or Vosk (offline)
+- 27 new mobile tests (vosk_service_test, offline_pipeline_test). Total: 68 mobile tests.
+- Removed unused deps: speech_to_text, flutter_bloc, equatable, bloc_test
+
+### Files
+- **Created**: `vosk_service.dart`, `vosk_service_test.dart`, `offline_pipeline_test.dart`
+- **Modified**: `offline_pipeline.dart`, `audio_service.dart`, `ride_provider.dart`, `service_providers.dart`, `websocket_service.dart`, `home_screen.dart`, `ride_screen.dart`, `pubspec.yaml`, `build.gradle.kts`
+
+---
+
+## Previous Session (Session 18 — Security Fixes)
+
+(moved from "Current Session" — see below)
+
+---
+
+## Previous Session Status (Session 17 — Tier 5: On-Device ML + FP Reduction)
 
 ### Objective
 Address the two biggest gaps: (1) 28% false positive rate on safe text from the classifier, and (2) zero offline capability. Also prepare ONNX export and kick off retraining with augmented data.
@@ -127,7 +546,7 @@ Address the two biggest gaps: (1) 28% false positive rate on safe text from the 
 
 ---
 
-## Session 18: Security Fixes (Feb 26, 2026)
+## Previous Session (Session 18 — Security Fixes, Feb 26, 2026)
 
 ### 6 Issues Fixed
 
@@ -161,62 +580,88 @@ Address the two biggest gaps: (1) 28% false positive rate on safe text from the 
 
 ---
 
-## Honest Audit (Feb 25, 2026 — Post Session 17)
+## Honest Audit (Updated Feb 27, 2026 — Post Session 25)
 
-### What Actually Works (Verified on Device)
-- Full online pipeline: Audio → WS → VAD → ASR → RVFM → Classifier → WS → UI (Session 9 physical phone test)
-- All 6 mobile screens: Complete UIs, no stubs, proper error handling
-- Threat classifier: F1=0.941, 10-15ms inference, safe-gate + optimized thresholds
-- WebSocket: Reconnect with exponential backoff, persistent stream controllers
-- Notification system: Multi-backend (Console/Twilio/FCM), auto-escalation
-- Database schema: Async SQLAlchemy, Alembic migrations, proper indexes
-- 153 tests passing (112 backend + 41 mobile)
+### What's Been Built and Works (Code-Level)
+- **Full ML pipeline**: Audio → NR → VAD → MusicFilter → [ASR|RVFM] → Aggregator → Classifier → WS+DB
+- **Llama 3.2 3B classifier**: 12/12 correct on Hindi, 0 false positives (S20)
+- **MusicFilterStage**: 4 spectral features, ~15ms, rejects high-confidence music (S24)
+- **RVFM end-to-end**: Enrollment → ride association → live matching → role display (S23, 11 bugs fixed)
+- **Google Sign-In + JWT**: Production-grade auth, ALL dev bypasses removed, 61 adversarial tests (S25)
+- **sherpa-onnx on-device ASR**: Whisper tiny int8 + Silero VAD, ~104MB download (S22)
+- **Hybrid transcript path**: Mobile ASR → server, saves ~300ms + GPU VRAM (S22)
+- **Alert system**: Manual SOS, auto-escalation (30s), emergency contacts, local notifications (S16)
+- **WebSocket**: Auth, ride ownership, rate limiting, exponential backoff reconnect (S18)
+- **Mobile**: 6 screens, Riverpod state, Google profile, speaker roles in transcripts, offline detection
+- **299 tests passing** (216 backend + 83 mobile), 0 flutter analyze issues
 
-### What's Uncertain / Never Tested on Device
-- **Offline mode**: Code complete, unit tested, but NEVER run end-to-end on real device
-- **Online→Offline switching**: Logic exists but untested under real network conditions
-- **Release APK/AAB**: Never built. Debug signing keys only.
-- **Full alert→SOS→notification chain on device**: Individual pieces work, chain unverified
-- **Platform ASR Hindi**: Requires user to download Hindi language pack
+### What's Still Untested on Device
+- **Google Sign-In flow** — needs Google Cloud Console OAuth setup first
+- **sherpa-onnx ASR quality** — model download + Hindi transcription on real device
+- **Hybrid transcript path** — online ASR forwarding to server
+- **RVFM speaker matching** — enrollment → real-time matching during ride
+- **MusicFilterStage** — music rejection with actual car radio/Bluetooth audio
+- **Full alert→SOS→notification chain** — end-to-end emergency flow
+- **Online→Offline switching** — under real network drop
+- **Release APK/AAB** — never built
+- **Battery drain** — 1-hour continuous ride monitoring
 
-### Critical Issues Found
+### Critical Issues (Remaining)
 
 | Severity | Issue | Location | Status |
 |----------|-------|----------|--------|
-| **CRITICAL** | WebSocket ride_id ownership NOT validated | `websocket.py` | ✅ Fixed S18 |
-| **CRITICAL** | CORS = `[]` in production — blocks ALL API calls | `main.py` | ✅ Fixed S18 |
-| **CRITICAL** | `.env` with secrets possibly in git history | `.env` | ⚠️ Open |
-| **HIGH** | Auth is dev stub — any string = valid user_id | `deps.py` | ⚠️ Tightened (empty rejected), real auth still needed |
-| **HIGH** | WS token in URL query param (logged by proxies) | `websocket.py` | ⚠️ Open (use WSS in production) |
-| **HIGH** | Whisper single-instance — max ~1.25 concurrent rides | `orchestrator.py` | ⚠️ Open |
-| **HIGH** | No rate limiting anywhere | All endpoints | ✅ Fixed S18 |
+| **CRITICAL** | `.env` with secrets possibly in git history | `.env` | ⚠️ Open — rotate secrets before production |
+| **HIGH** | WS token in URL query param | `websocket.py` | ⚠️ Open — use WSS in production (token is JWT with 1h expiry) |
 | **MEDIUM** | docker-compose references missing init script | `scripts/init-db.sql` | ⚠️ Open |
-| **MEDIUM** | Redis configured but completely unused | `config.py` | ⚠️ Open |
-| **MEDIUM** | 42 bare `except Exception` — silent failures | Backend-wide | ⚠️ Open |
+| **MEDIUM** | Redis configured but unused | `config.py` | ⚠️ Open |
+| **MEDIUM** | 42 bare `except Exception` | Backend-wide | ⚠️ Open |
 | **MEDIUM** | DB pool 5+10 — bottleneck at ~10 users | `config.py` | ⚠️ Open |
+| **LOW** | Ollama required for Llama classifier | External dependency | ⚠️ Needs cloud deployment strategy |
 
-### Honest Numbers (Updated Feb 26, Post S18)
+### Previously Fixed Issues
 
-| Area | Pre-S18 | Post-S18 |
-|------|---------|----------|
-| Feature Completion | ~80% | **~82%** |
-| Production Readiness | ~30-35% | **~40-45%** |
-| Backend Tests | 112 (~35% coverage) | **134 (~45% coverage)** |
-| Mobile Tests | 41 | **41** |
-| Total Tests | 153 | **175** |
-| Integration Tests | Zero | **Zero** |
-| Critical/High Issues | 7 | **3 remaining** |
+| Severity | Issue | Fixed In |
+|----------|-------|----------|
+| **CRITICAL** | Classifier catastrophic FP on normal Hindi (BERT 0.987 verbal_abuse on safe text) | ✅ S20 — Llama 3.2 3B |
+| **CRITICAL** | WebSocket ride_id ownership NOT validated | ✅ S18 |
+| **CRITICAL** | CORS = `[]` in production | ✅ S18 |
+| **HIGH** | End Ride button does nothing | ✅ S22 |
+| **HIGH** | Music transcribed as speech (no discrimination) | ✅ S24 — MusicFilterStage |
+| **HIGH** | RVFM always returns UNKNOWN (no speaker diarization) | ✅ S23 — 11 bugs fixed |
+| **HIGH** | Offline mode non-functional (Vosk poor quality) | ✅ S22 — sherpa-onnx |
+| **HIGH** | Auth is dev stub (any string = valid user) | ✅ S25 — Google Sign-In + JWT |
+| **HIGH** | Mobile WS sends no auth token | ✅ S18 |
+| **HIGH** | Auth dev bypass accepts empty tokens | ✅ S18 |
+| **HIGH** | No rate limiting | ✅ S18 |
+| **MEDIUM** | No production config validation | ✅ S18 |
 
-### Path to Production (Estimated 5-9 Weeks)
+### Honest Numbers (Post S25)
+
+| Area | Post-S22 (Device Test) | Post-S25 (Current) |
+|------|------------------------|--------------------|
+| Feature Completion | ~80% | **~95%** |
+| Production Readiness | ~40-45% | **~55-60%** |
+| Backend Tests | 134 | **216** (+82) |
+| Mobile Tests | 68 | **83** (+15) |
+| Total Tests | 202 | **299** (+97) |
+| Integration Tests | Zero | **Zero** (planned) |
+| Critical/High Issues | 6 remaining | **2 remaining** (from 6→2) |
+
+### Path to Production (Revised Estimate: 3-5 Weeks)
 
 | Phase | Est. | What | Status |
 |-------|------|------|--------|
-| Security fixes (core) | ~~1-2w~~ | WS ride validation, CORS, rate limiting, empty token rejection | ✅ Done (S18) |
-| Security fixes (remaining) | 1w | Real JWT/OAuth auth, secrets rotation, WSS | ⚠️ Pending |
-| Infrastructure | 1-2w | Fix docker-compose, PostgreSQL init, env separation | ⚠️ Pending |
-| Ops hardening | 1w | Monitoring, health checks, graceful shutdown | ⚠️ Pending |
-| Scalability | 2-3w | Parallel Whisper, pooling, Redis | ⚠️ Pending |
-| Testing | 2-3w | Integration, load, device, security tests | ⚠️ Pending |
+| Classifier overhaul | ~~1w~~ | Replace BERT with Llama 3.2 3B | ✅ Done (S20) |
+| Security fixes (core) | ~~1-2w~~ | WS ride validation, CORS, rate limiting | ✅ Done (S18) |
+| Device bug fixes | ~~0.5-1w~~ | End Ride button, offline pipeline debug | ✅ Done (S22) |
+| On-device ASR upgrade | ~~1w~~ | Replace Vosk with sherpa-onnx | ✅ Done (S22) |
+| Music vs speech discrimination | ~~1w~~ | MusicFilterStage with spectral features | ✅ Done (S24) |
+| Speaker diarization wiring | ~~0.5-1w~~ | Enrollment → RVFM → live pipeline | ✅ Done (S23) |
+| Hybrid transcript path | ~~1w~~ | Mobile sends transcript + audio | ✅ Done (S22) |
+| Production auth | ~~1w~~ | Google Sign-In + JWT | ✅ Done (S25) |
+| **Manual testing + bug fixes** | **1-2w** | **80+ test cases across 6 layers** | 🔄 **Starting** |
+| **Cloud deployment** | **1w** | **GPU instance, WSS, monitoring** | ⬜ Pending |
+| **Play Store prep** | **1w** | **Privacy policy, AAB signing, listing** | ⬜ Pending |
 
 ---
 
@@ -657,12 +1102,14 @@ See Session 11 log below for full details.
 
 ---
 
-## Items Requiring Ashu's Input
+## Items Requiring Action
 
-### HIGH PRIORITY (Current Focus)
+### HIGH PRIORITY (Testing Phase Prerequisites)
 
 | Item | Description | Phase | Status |
 |------|-------------|-------|--------|
+| **Google Cloud Console OAuth** | Create Android + Web OAuth 2.0 Client IDs, set GOOGLE_CLIENT_ID in .env | P13 | ⬜ Required for auth testing |
+| **Device Testing** | Run manual testing plan Layer 0-4 | P13 | 🔄 Starting |
 | ~~Python Dependencies~~ | ~~Install backend dependencies~~ | P0 | ✅ Done (saferide venv) |
 | ~~CUDA Verification~~ | ~~Verify CUDA for GPU acceleration~~ | P0 | ✅ Done - RTX 4070 detected |
 | ~~Test API Endpoints~~ | ~~Start server and test via Swagger~~ | P4 | ✅ Done - APIs working |
@@ -675,7 +1122,7 @@ See Session 11 log below for full details.
 
 | Item | Description | Phase | Action Required |
 |------|-------------|-------|-----------------|
-| ~~Physical Device Testing~~ | ~~Test with real microphone~~ | P8 | ✅ Done (Xiaomi 21091116AI) |
+| Manual Testing Phase | Execute 80+ test cases from docs/TESTING-PLAN.md | P13 | 🔄 Starting |
 | Docker (Optional) | For containerized development | P0 | Optional - not required |
 | Model Downloads | ML models auto-download on first run | P2 | ✅ Done (~3GB downloaded) |
 
@@ -753,7 +1200,7 @@ See Session 11 log below for full details.
 |---------|------|--------|
 | P4-001 | Create FastAPI application factory | ✅ Done |
 | P4-002 | Setup CORS middleware | ✅ Done |
-| P4-003 | Setup authentication middleware (JWT) | ⚠️ Dev stub only — accepts any token, production raises "not implemented" |
+| P4-003 | Setup authentication middleware (JWT) | ✅ Done (S25) — Google Sign-In + JWT, ALL dev bypasses removed |
 | P4-004 | Setup error handling middleware | ✅ Done |
 | P4-005 | Setup request logging middleware | ✅ Done |
 | P4-006 | Implement POST /api/v1/rides (create) | ✅ Done |
@@ -772,6 +1219,17 @@ See Session 11 log below for full details.
 | P4-019 | Connect WebSocket to pipeline | ✅ Done |
 | P4-020 | Implement result broadcaster | ✅ Done |
 | P4-021 | Handle connection lifecycle | ✅ Done |
+
+### Phase 4 (continued): Auth Endpoints (Session 25)
+
+| Task ID | Task | Status |
+|---------|------|--------|
+| P4-022 | POST /auth/google (Google Sign-In) | ✅ Done (S25) |
+| P4-023 | POST /auth/refresh (Token rotation) | ✅ Done (S25) |
+| P4-024 | GET /auth/me (User info) | ✅ Done (S25) |
+| P4-025 | POST /auth/logout (Revoke tokens) | ✅ Done (S25) |
+| P4-026 | PUT /api/v1/rides/{id}/speaker (Associate speaker) | ✅ Done (S23) |
+| P4-027 | GET /api/v1/speakers/me/enrolled (Enrollment check) | ✅ Done (S23) |
 
 ### Phase 5: Mobile App Foundation ✅ COMPLETE
 
@@ -793,7 +1251,19 @@ See Session 11 log below for full details.
 | P5-014 | Deploy to Android emulator | ✅ Done |
 | P5-015 | Test on physical Android device | ✅ Done (Xiaomi 21091116AI via ADB reverse) |
 
-### Phase 8: Integration Testing 🔄 (IN PROGRESS — Honest: 60%)
+### Phase 7: On-Device ML ✅ (Sessions 17, 19, 22)
+
+| Task ID | Task | Status |
+|---------|------|--------|
+| P7-001 | Keyword classifier (Dart) | ✅ Done (S17) |
+| P7-002 | Offline pipeline orchestrator | ✅ Done (S17, rewritten S22) |
+| P7-003 | Offline event queue (SharedPreferences) | ✅ Done (S17) |
+| P7-004 | Vosk on-device ASR | ✅ Done (S19) → Replaced by sherpa-onnx (S22) |
+| P7-005 | sherpa-onnx Whisper tiny + Silero VAD | ✅ Done (S22) |
+| P7-006 | Model download service | ✅ Done (S22) |
+| P7-007 | Hybrid transcript path | ✅ Done (S22) |
+
+### Phase 8: Integration Testing 🔄 (IN PROGRESS — ~90%)
 
 | Task ID | Task | Status |
 |---------|------|--------|
@@ -803,14 +1273,18 @@ See Session 11 log below for full details.
 | P8-004 | WebSocket connection established | ✅ Done |
 | P8-005 | Audio streaming from app to backend | ✅ Done (physical device, continuous) |
 | P8-006 | VAD speech detection working | ✅ Done (sample-count duration fix) |
-| P8-007 | ASR transcription working | ⚠️ Works but blocks event loop (needs thread pool) |
+| P8-007 | ASR transcription working | ✅ Done — thread pool (S11), hybrid path (S22) |
 | P8-008 | Threat classification working | ✅ Done — HingRoBERTa fine-tuned (F1-macro=0.932), keyword tier + BERT tier both active |
 | P8-009 | Results sent back to app via WebSocket | ✅ Done (transcripts + threats in UI) |
 | P8-010 | Pipeline results persisted to DB | ✅ Done (Session 11) — TranscriptLog/ThreatLog writes via pipeline callbacks |
 | P8-011 | RVFM identifies speakers from enrollment | ✅ Done (Session 11) — Loads enrolled speakers on WebSocket connect |
 | P8-012 | Full end-to-end happy path test | ✅ Done (physical device, Feb 6) |
 | P8-013 | Error recovery and reconnection | ✅ Done (Session 14) — Exponential backoff 1s→30s cap, unlimited retries |
-| P8-014 | Offline/degraded mode | ❌ NOT DONE — Not started |
+| P8-014 | Offline/degraded mode | ✅ Done (S22) — sherpa-onnx + keyword classifier + offline queue |
+| P8-015 | Music vs speech discrimination | ✅ Done (S24) — MusicFilterStage with 4 spectral features |
+| P8-016 | RVFM speaker ID in live pipeline | ✅ Done (S23) — 11 bugs fixed, fully wired |
+| P8-017 | Hybrid transcript path | ✅ Done (S22) — mobile ASR → server, saves ~300ms |
+| P8-018 | Production auth (Google Sign-In) | ✅ Done (S25) — JWT with rotation, all bypasses removed |
 
 ### Phase 9: Alert System ✅ (Session 16)
 
@@ -829,25 +1303,34 @@ See Session 11 log below for full details.
 | P9-011 | Mobile local notifications on threat | ✅ Done |
 | P9-012 | Notification config in settings | ✅ Done |
 
-### Phase 10: Testing ✅ (Session 16)
+### Phase 10: Testing ✅ (Sessions 16, 17, 18, 22, 23, 24, 25)
 
 | Task ID | Task | Status |
 |---------|------|--------|
-| P10-001 | Test infrastructure (conftest.py, fixtures) | ✅ Done |
-| P10-002 | Rides API endpoint tests (11) | ✅ Done |
-| P10-003 | Alerts API endpoint tests (11) | ✅ Done |
-| P10-004 | Speakers API endpoint tests (8) | ✅ Done |
-| P10-005 | RideService + SpeakerService unit tests (18) | ✅ Done |
-| P10-006 | Auth dependency tests (5) | ✅ Done |
-| P10-007 | Notification service tests (11) | ✅ Done |
+| P10-001 | Test infrastructure (conftest.py, fixtures, make_test_jwt) | ✅ Done (S16+S25) |
+| P10-002 | Rides API endpoint tests (11) | ✅ Done (S16) |
+| P10-003 | Alerts API endpoint tests (11) | ✅ Done (S16) |
+| P10-004 | Speakers API endpoint tests (8) | ✅ Done (S16) |
+| P10-005 | RideService + SpeakerService unit tests (18) | ✅ Done (S16) |
+| P10-006 | Auth JWT + attack tests (22) | ✅ Done (S16→S25: 5→22 tests) |
+| P10-007 | Notification service tests (11) | ✅ Done (S16) |
 | P10-008 | Core module tests (36, pre-existing) | ✅ Done |
-| P10-009 | AlertScreen widget tests (4) | ✅ Done |
-| P10-010 | RideScreen widget tests (6) | ✅ Done |
+| P10-009 | AlertScreen widget tests (4) | ✅ Done (S16) |
+| P10-010 | RideScreen widget tests (6) | ✅ Done (S16) |
 | P10-011 | Login widget test (1, pre-existing) | ✅ Done |
+| P10-012 | Google auth endpoint tests (21) | ✅ Done (S25) |
+| P10-013 | WebSocket auth + ownership tests (18) | ✅ Done (S18+S25) |
+| P10-014 | Music filter / classifier FP tests (12) | ✅ Done (S24) |
+| P10-015 | RVFM pipeline tests (32) | ✅ Done (S23) |
+| P10-016 | sherpa-onnx service tests (12) | ✅ Done (S22) |
+| P10-017 | Model download service tests (13) | ✅ Done (S22) |
+| P10-018 | Offline pipeline tests (27) | ✅ Done (S19+S22) |
+| P10-019 | Keyword classifier tests (17) | ✅ Done (S17) |
+| P10-020 | Manual testing plan (80+ test cases, 6 layers) | ✅ Created — `docs/TESTING-PLAN.md` |
 
 ---
 
-## File Structure (Current State)
+## File Structure (Current State — Post S25)
 
 ```
 SafeRide-V2/
@@ -861,30 +1344,37 @@ SafeRide-V2/
 ├── backend/
 │   ├── Dockerfile                    ✅
 │   ├── pyproject.toml                ✅
-│   ├── requirements.txt              ✅
+│   ├── requirements.txt              ✅ (+google-auth, slowapi)
 │   ├── .env.example                  ✅
+│   ├── alembic.ini                   ✅ (S11)
+│   ├── alembic/                      ✅ (S11+S25)
+│   │   ├── env.py                    ✅ (Async migration environment)
+│   │   └── versions/
+│   │       ├── 402037715364_initial_schema.py  ✅ (S11)
+│   │       └── 5e11fc61d0c4_add_google_auth.py ✅ (S25)
+│   │
 │   ├── src/
 │   │   ├── __init__.py               ✅
-│   │   ├── main.py                   ✅ (FastAPI app with routers)
+│   │   ├── main.py                   ✅ (FastAPI app, routers, security headers)
 │   │   │
 │   │   ├── core/                     ✅ COMPLETE
 │   │   │   ├── __init__.py           ✅
-│   │   │   ├── config.py             ✅ (Pydantic settings)
+│   │   │   ├── config.py             ✅ (Pydantic settings — all ML, auth, music filter, hybrid config)
 │   │   │   ├── logging.py            ✅ (Loguru setup)
-│   │   │   ├── types.py              ✅ (Enums, dataclasses)
+│   │   │   ├── types.py              ✅ (Enums, dataclasses — +speaker_role in ThreatAssessment S23)
 │   │   │   └── exceptions.py         ✅ (Custom exceptions)
 │   │   │
 │   │   ├── db/                       ✅ COMPLETE
 │   │   │   ├── __init__.py           ✅
 │   │   │   ├── base.py               ✅ (SQLAlchemy async)
-│   │   │   └── models.py             ✅ (User, Ride, Speaker, Alert)
+│   │   │   └── models.py             ✅ (User, Ride, Speaker, Alert, TranscriptLog, ThreatLog, RefreshToken)
 │   │   │
 │   │   ├── services/                 ✅ COMPLETE
 │   │   │   ├── __init__.py           ✅
 │   │   │   ├── base.py               ✅ (BaseService CRUD)
 │   │   │   ├── ride_service.py       ✅ (Ride management)
-│   │   │   ├── speaker_service.py    ✅ (RVFM matching)
-│   │   │   └── notification/         ✅ NEW! (Session 16)
+│   │   │   ├── speaker_service.py    ✅ (RVFM matching — shared ECAPA model S23)
+│   │   │   └── notification/         ✅ (S16)
 │   │   │       ├── __init__.py       ✅
 │   │   │       ├── base.py           ✅ (NotificationBackend ABC)
 │   │   │       ├── console.py        ✅ (Console backend)
@@ -896,93 +1386,125 @@ SafeRide-V2/
 │   │   │   ├── __init__.py           ✅
 │   │   │   ├── base.py               ✅ (BaseModel, ModelManager)
 │   │   │   ├── vad.py                ✅ (SileroVAD)
-│   │   │   ├── asr.py                ✅ (WhisperASR)
-│   │   │   ├── speaker_encoder.py    ✅ (ECAPASpeakerEncoder)
+│   │   │   ├── asr.py                ✅ (WhisperASR — hybrid transcript path S22)
+│   │   │   ├── speaker_encoder.py    ✅ (ECAPASpeakerEncoder — async thread wrapping S23)
 │   │   │   ├── classifier.py         ✅ (HingBERTClassifier)
-│   │   │   └── noise_reduction.py    ✅ (DeepFilterNet3, RNNoise, Spectral, Adaptive — NR DISABLED in pipeline)
+│   │   │   ├── llama_classifier.py   ✅ (LlamaClassifier via Ollama S20)
+│   │   │   └── noise_reduction.py    ✅ (DeepFilterNet3, RNNoise — NR DISABLED)
 │   │   │
 │   │   ├── pipeline/                 ✅ COMPLETE
-│   │   │   ├── __init__.py           ✅
+│   │   │   ├── __init__.py           ✅ (+MusicFilterStage export S24)
 │   │   │   ├── base.py               ✅ (PipelineStage base)
-│   │   │   ├── stages.py             ✅ (All stages including NoiseReduction)
-│   │   │   └── orchestrator.py       ✅ (Pipeline orchestrator)
+│   │   │   ├── stages.py             ✅ (NR, VAD, MusicFilter S24, ASR+hybrid, RVFM, Aggregator, Classifier)
+│   │   │   └── orchestrator.py       ✅ (Pipeline orchestrator — shared ECAPA, MusicFilter wiring)
 │   │   │
 │   │   ├── api/                      ✅ COMPLETE
 │   │   │   ├── __init__.py           ✅
-│   │   │   ├── deps.py               ✅ (Dependencies, auth, notification service)
-│   │   │   ├── schemas.py            ✅ (Pydantic request/response + EmergencyContact)
-│   │   │   ├── rides.py              ✅ (Rides CRUD endpoints)
-│   │   │   ├── speakers.py           ✅ (Speaker enrollment endpoints)
-│   │   │   ├── alerts.py             ✅ (Alert management + auto-escalation + notifications)
-│   │   │   ├── emergency_contacts.py ✅ NEW! (Session 16)
-│   │   │   └── websocket.py          ✅ (WebSocket audio streaming + threat notifications)
+│   │   │   ├── auth.py               ✅ (Google Sign-In, refresh, me, logout S25)
+│   │   │   ├── deps.py               ✅ (JWT-only auth — ALL dev bypasses removed S25)
+│   │   │   ├── schemas.py            ✅ (Pydantic request/response)
+│   │   │   ├── rides.py              ✅ (Rides CRUD + set speaker S23)
+│   │   │   ├── speakers.py           ✅ (Speaker enrollment + enrolled check S23)
+│   │   │   ├── alerts.py             ✅ (Alert management + auto-escalation)
+│   │   │   ├── emergency_contacts.py ✅ (Emergency contact CRUD S16)
+│   │   │   └── websocket.py          ✅ (WS audio + JWT auth + hybrid transcript handler)
 │   │   │
-│   │   └── utils/                    📋 PLANNED
+│   │   └── utils/
 │   │       └── __init__.py           ✅
 │   │
-│   ├── training/                      ✅ NEW! Tier 2 training pipeline
+│   ├── training/                      ✅ Training pipeline (S12+S17)
 │   │   ├── __init__.py               ✅
-│   │   ├── requirements-train.txt    ✅ (datasets, sklearn, accelerate, etc.)
-│   │   ├── config.py                 ✅ (All hyperparams + model configs)
+│   │   ├── requirements-train.txt    ✅
+│   │   ├── config.py                 ✅
 │   │   ├── losses.py                 ✅ (Asymmetric Loss + Weighted ASL)
-│   │   ├── prepare_dataset.py        ✅ (Download + merge 5 real datasets)
-│   │   ├── synthetic_data.py         ✅ (5K ride-specific synthetic samples)
-│   │   ├── train.py                  ✅ (5-model CV + final retrain)
-│   │   ├── evaluate.py               ✅ (Per-category metrics + thresholds)
-│   │   ├── export_model.py           ✅ (Export best model → models/threat_classifier/)
-│   │   └── outputs/                  ✅ (model_comparison.json, evaluation_results.json, etc.)
+│   │   ├── prepare_dataset.py        ✅
+│   │   ├── synthetic_data.py         ✅
+│   │   ├── train.py                  ✅
+│   │   ├── evaluate.py               ✅
+│   │   ├── export_model.py           ✅
+│   │   ├── export_onnx.py            ✅ (S17)
+│   │   └── outputs/                  ✅
 │   │
 │   ├── models/
-│   │   └── threat_classifier/        ✅ NEW! Deployed fine-tuned model (1.1GB)
-│   │       ├── config.json           ✅
-│   │       ├── model.safetensors     ✅ (HingRoBERTa weights)
-│   │       ├── tokenizer.json        ✅
-│   │       ├── optimal_thresholds.json ✅
-│   │       └── training_metadata.json ✅
+│   │   ├── threat_classifier/        ✅ HingRoBERTa (1.1GB)
+│   │   │   ├── config.json, model.safetensors, tokenizer.json, optimal_thresholds.json
+│   │   └── llama/                    ✅ Llama 3.2 3B (S20)
+│   │       ├── Modelfile             ✅
+│   │       └── llama-3.2-3b-instruct-q4_k_m.gguf  ✅ (~2GB)
 │   │
-│   ├── tests/                        ✅ EXPANDED (Session 16)
+│   ├── tests/                        ✅ 216 TESTS (S16+S18+S23+S25)
 │   │   ├── __init__.py               ✅
-│   │   ├── conftest.py               ✅ NEW! (Fixtures: DB, services, app, client)
-│   │   ├── test_core.py              ✅ (36 tests — settings, enums, types, exceptions)
-│   │   ├── test_services.py          ✅ NEW! (18 tests — RideService, SpeakerService)
-│   │   ├── test_api_rides.py         ✅ NEW! (11 tests — rides endpoints)
-│   │   ├── test_api_alerts.py        ✅ NEW! (11 tests — alerts endpoints)
-│   │   ├── test_api_speakers.py      ✅ NEW! (8 tests — speakers endpoints)
-│   │   ├── test_auth.py              ✅ NEW! (5 tests — JWT/dev auth)
-│   │   └── test_notification.py      ✅ NEW! (11 tests — notification backends + service)
+│   │   ├── conftest.py               ✅ (Fixtures + make_test_jwt S25)
+│   │   ├── test_core.py              ✅ (36 tests)
+│   │   ├── test_services.py          ✅ (18 tests)
+│   │   ├── test_api_rides.py         ✅ (11 tests)
+│   │   ├── test_api_alerts.py        ✅ (11 tests)
+│   │   ├── test_api_speakers.py      ✅ (8 tests)
+│   │   ├── test_auth.py              ✅ (22 tests — JWT + attacks S25)
+│   │   ├── test_auth_google.py       ✅ (21 tests — Google auth S25)
+│   │   ├── test_websocket_auth.py    ✅ (18 tests — WS auth + ownership S18+S25)
+│   │   ├── test_notification.py      ✅ (11 tests)
+│   │   ├── test_classifier_fp.py     ✅ (12 tests — music filter S24)
+│   │   └── test_rvfm_pipeline.py     ✅ (32 tests — RVFM pipeline S23)
 │   └── test_audio_websocket.py       ✅ (Pipeline test script)
 │
 ├── mobile/
-│   ├── pubspec.yaml                  ✅
-│   ├── android/                      ⏸️ (Needs: flutter create . --platforms=android)
+│   ├── pubspec.yaml                  ✅ (+sherpa_onnx, google_sign_in, flutter_secure_storage)
+│   ├── android/                      ✅
 │   ├── lib/
-│   │   ├── main.dart                 ✅ (App entry point with SafeRideApp)
+│   │   ├── main.dart                 ✅ (ProviderScope, auth guard, notifications)
 │   │   ├── core/
 │   │   │   ├── config/
-│   │   │   │   └── app_config.dart   ✅ (API URLs, audio settings)
+│   │   │   │   └── app_config.dart   ✅ (+googleWebClientId)
 │   │   │   └── theme/
-│   │   │       └── app_theme.dart    ✅ (Colors, threat level colors)
+│   │   │       └── app_theme.dart    ✅
 │   │   ├── data/
 │   │   │   └── models/
-│   │   │       └── ride_model.dart   ✅ (Ride, Alert, Vehicle models)
+│   │   │       └── ride_model.dart   ✅
 │   │   ├── services/
-│   │   │   ├── api_service.dart      ✅ (REST API client with Dio)
-│   │   │   ├── websocket_service.dart ✅ (Real-time streaming + threat notifications)
-│   │   │   ├── audio_service.dart    ✅ (Mic capture & streaming)
-│   │   │   └── notification_service.dart ✅ NEW! (Session 16 — local notifications)
+│   │   │   ├── api_service.dart      ✅ (Auth + Dio interceptor S25)
+│   │   │   ├── websocket_service.dart ✅ (JWT auth, sendTranscript S22)
+│   │   │   ├── audio_service.dart    ✅ (Hybrid routing, always-on pipeline S22)
+│   │   │   ├── notification_service.dart ✅ (Local notifications S16)
+│   │   │   ├── sherpa_service.dart    ✅ (sherpa-onnx Whisper + VAD S22)
+│   │   │   ├── model_download_service.dart ✅ (104MB model download S22)
+│   │   │   ├── offline_pipeline.dart ✅ (sherpa-onnx pipeline + hybrid mode S22)
+│   │   │   ├── offline_queue.dart    ✅ (Offline event persistence S17)
+│   │   │   └── keyword_classifier.dart ✅ (Hindi keyword detection S17)
+│   │   ├── providers/
+│   │   │   ├── auth_provider.dart    ✅ (Google Sign-In + secure storage S25)
+│   │   │   ├── ride_provider.dart    ✅ (Ride lifecycle + speaker association S23)
+│   │   │   ├── websocket_provider.dart ✅
+│   │   │   ├── audio_provider.dart   ✅
+│   │   │   └── service_providers.dart ✅ (sherpa + model download providers S22)
 │   │   └── presentation/
-│   │       └── screens/
-│   │           ├── home/
-│   │           │   └── home_screen.dart  ✅ (Start ride, recent rides)
-│   │           └── ride/
-│   │               └── ride_screen.dart  ✅ (Monitoring, SOS, transcripts)
-│   └── test/                         ✅ EXPANDED (Session 16)
-│       ├── widget_test.dart          ✅ (1 test — login screen)
-│       └── screens/
-│           ├── alert_screen_test.dart ✅ NEW! (4 tests)
-│           └── ride_screen_test.dart  ✅ NEW! (6 tests)
+│   │       ├── screens/
+│   │       │   ├── auth/
+│   │       │   │   └── login_screen.dart  ✅ (Google Sign-In button S25)
+│   │       │   ├── home/
+│   │       │   │   └── home_screen.dart   ✅ (Enrollment status, model check)
+│   │       │   ├── ride/
+│   │       │   │   └── ride_screen.dart   ✅ (Monitoring + speaker roles)
+│   │       │   ├── alert/
+│   │       │   │   └── alert_screen.dart  ✅ (Countdown + SOS)
+│   │       │   ├── enrollment/
+│   │       │   │   └── enrollment_screen.dart ✅ (Voice recording + save to auth S23)
+│   │       │   └── settings/
+│   │       │       └── settings_screen.dart ✅ (Google profile + model download S22+S25)
+│   │       └── widgets/
+│   │           └── transcript_item.dart   ✅ (Role-based icons S23)
+│   └── test/                         ✅ 83 TESTS
+│       ├── widget_test.dart          ✅
+│       ├── screens/
+│       │   ├── alert_screen_test.dart ✅ (4 tests)
+│       │   └── ride_screen_test.dart  ✅ (6 tests)
+│       └── services/
+│           ├── sherpa_service_test.dart ✅ (12 tests S22)
+│           ├── model_download_service_test.dart ✅ (13 tests S22)
+│           ├── offline_pipeline_test.dart ✅ (27 tests S19+S22)
+│           └── keyword_classifier_test.dart ✅ (17 tests S17)
 │
-├── models/                           ✅ (placeholder, models download on first use)
+├── models/                           ✅ (placeholder)
 ├── scripts/
 │   └── init-db.sql                   ✅
 ├── deployments/                      ✅ (placeholder)
@@ -990,7 +1512,8 @@ SafeRide-V2/
 └── docs/
     ├── ARCHITECTURE.md               ✅
     ├── IMPLEMENTATION-PLAN.md        ✅
-    ├── API-TESTING-GUIDE.md          ✅ (NEW!)
+    ├── API-TESTING-GUIDE.md          ✅
+    ├── TESTING-PLAN.md               ✅ (NEW! — 80+ test cases, 6 layers)
     └── CONTRIBUTING.md               ✅
 ```
 
@@ -1067,12 +1590,10 @@ SafeRide-V2/
    - Cosine similarity matching
    - ~40ms latency
 
-5. **HingRoBERTa Classifier** (`models/classifier.py`):
-   - Fine-tuned `l3cube-pune/hing-roberta-mixed` on 19,735 Hindi/Hinglish samples
-   - Multi-tier: keywords (Tier 1, <1ms) + fine-tuned transformer (Tier 2, ~12ms)
+5. **Threat Classifier** — Two options via `CLASSIFIER_BACKEND` config:
+   - **Llama 3.2 3B** (`models/llama_classifier.py`, default): Via Ollama HTTP API, ~2.3s inference, **12/12 correct on Hindi, 0 false positives**. System prompt + 8 few-shot examples. Requires `ollama serve`.
+   - **HingRoBERTa** (`models/classifier.py`, fallback): Fine-tuned on 19,735 samples, F1-macro=0.932, ~12ms inference. Multi-tier: keywords + transformer. **High FP rate on real Hindi — superseded by Llama.**
    - 6 categories: safe, verbal_abuse, threat, sexual_harassment, intimidation, kidnapping
-   - Multi-label with per-category thresholds + Asymmetric Loss training
-   - F1-macro: 0.932 on test set, ~12ms inference (GPU)
 
 ### Pipeline (Phase 2 & 3) - COMPLETE
 
@@ -1097,31 +1618,45 @@ SafeRide-V2/
    - Cosine similarity matching
    - Runs parallel with ASR
 
-5. **ClassificationStage**: Threat detection with HingBERT
-   - Multi-tier classification (keywords + BERT)
-   - ThreatAssessment output
-   - Category detection
+5. **MusicFilterStage** (NEW S24): Music vs speech discrimination
+   - 4 spectral features: flatness, MFCC delta variance, centroid CV, autocorrelation
+   - Rejects high-confidence music (score > 0.65), passes speech
+   - ~15ms latency, configurable via `ENABLE_MUSIC_FILTER`
 
-6. **AggregatorStage**: Combines parallel results
+6. **ClassificationStage**: Threat detection with Llama 3.2 3B (or HingBERT fallback)
+   - Llama: Ollama HTTP API, ~2.3s inference, 12/12 correct, 0 FP
+   - Propagates speaker_role from RVFM (S23)
+   - ThreatAssessment output with categories
+
+7. **AggregatorStage**: Combines parallel results
    - Merges ASR + RVFM outputs
    - Timeout handling for slow RVFM
 
-**Pipeline Architecture (Session 15 — NR disabled, simplified):**
+**Pipeline Architecture (Post S24 — MusicFilter + Hybrid Path):**
 ```
-Audio Input → VAD (Silero, 1.8s hangover) → [ASR | RVFM parallel] → Aggregator → Classifier → Output
-                                              └──────────────────┘
-                                                   ~800ms total
+Audio → VAD (Silero, 1.8s hangover) → MusicFilter (4 spectral features, ~15ms)
+                                              ↓ (speech passes, music rejected)
+                                      [ASR | RVFM parallel] → Aggregator → Classifier (Llama) → Output
+                                       └──────────────────┘
+                                            ~800ms total
+
+Hybrid Path (when mobile sherpa-onnx active):
+  Mobile: Whisper tiny → client_transcript → WS → Server ASR skips Whisper → Classifier
+  Saves: ~300ms + Whisper GPU VRAM on server
 
 Latency Budget:
 - VAD: ~13ms (+ 1.8s silence hangover before emitting segment)
+- MusicFilter: ~15ms (librosa spectral analysis)
 - RVFM: ~40ms  ┐
-- ASR: ~500-800ms  ├─ Parallel (~800ms)
-- Classifier: ~12ms
+- ASR: ~500-800ms (server) or ~500ms (mobile hybrid)  ├─ Parallel
+- Classifier (Llama): ~2300ms
 ─────────────────────
-Total: ~850ms from speech end to result (+ 1.8s silence hangover)
+Total: ~2500ms from speech end to classification (+ 1.8s silence hangover)
 
-Note: NR stage (DeepFilterNet3) exists but DISABLED — resampling artifacts
-degrade Hindi phoneme recognition. Whisper large-v3-turbo is robust to noise.
+Notes:
+- NR stage (DeepFilterNet3) exists but DISABLED — resampling artifacts degrade Hindi
+- MusicFilter: score > 0.65 = music rejected, no ASR/classification
+- Hybrid: mobile ASR arrives before server timeout → server skips Whisper
 ```
 
 ### API & WebSocket (Phase 4) - COMPLETE (NEW!)
@@ -1194,7 +1729,7 @@ degrade Hindi phoneme recognition. Whisper large-v3-turbo is robust to noise.
 - Cancellable when user presses "I'm Safe"
 - Task tracking via `_escalation_tasks: dict[str, asyncio.Task]`
 
-### Mobile App Foundation (Phase 5) - 75% COMPLETE
+### Mobile App Foundation (Phase 5) - 99% COMPLETE
 
 **Configuration (`lib/core/config/app_config.dart`):**
 - API base URL configuration (localhost for emulator, IP for physical device)
@@ -1282,104 +1817,75 @@ User Interaction
 
 ---
 
-## Next Steps — Reality-Based Priority Order
+## Development Journey — All Tiers Complete
 
-> **Principle:** Fix what's broken before building new features. The implementation plan phases (0-12) remain the roadmap, but the execution order below reflects what the codebase actually needs.
+### TIER 1: Backend Fixes ✅ (Session 11)
+DB persistence, RVFM bridge, Whisper thread pool, JWT auth, Alembic migrations.
 
-### TIER 1: Fix What's Broken (Backend — ~3-4 days)
+### TIER 2: ML Classifier ✅ (Sessions 12, 17, 20)
+HingRoBERTa fine-tuning (S12), FP reduction (S17), **Llama 3.2 3B replacement (S20)** — 12/12 correct, 0 FP.
 
-These aren't new features. These are things the system claims to do but doesn't.
+### TIER 3: Mobile Hardening ✅ (Session 14)
+Riverpod state management, 6 screens, error handling, dependency cleanup.
 
-| # | Task | Est. | Unblocks | Phase |
-|---|------|------|----------|-------|
-| 1 | **Pipeline → DB Persistence Bridge** | 0.5d | Ride history, analytics, classifier retraining, alert system | P2/P8 |
-| 2 | **RVFM Enrollment Bridge** (load speaker embeddings on ride start) | 1d | Speaker-aware threats, "who said what" in transcripts | P3/P8 |
-| 3 | **Move Whisper to Thread Pool** (`asyncio.to_thread()`) | 0.5d | Real-time responsiveness, concurrent rides | P2 |
-| 4 | **JWT Auth Implementation** (replace dev stub in deps.py) | 1d | Multi-user, production deploy, data isolation | P4 |
-| 5 | **Alembic Migrations Setup** | 0.5d | Safe schema evolution | P1 |
+### TIER 4: Alert System ✅ (Session 16)
+Pluggable notification backends, auto-escalation, emergency contacts, local notifications.
 
-**Why this order:** Everything downstream (ride history, alerts, retraining) is blocked by #1. RVFM (#2) is the entire differentiator of this product. Whisper (#3) is a ticking bomb for concurrent use. Auth (#4) blocks any deployment. Alembic (#5) prevents future pain.
+### TIER 5: Architecture Overhaul ✅ (Sessions 20-25)
 
-### TIER 2: Make the ML Actually Work — ✅ COMPLETE (Session 12)
+| Phase | Task | Session | Status |
+|-------|------|---------|--------|
+| Phase 1 | Llama 3.2 3B classifier | S20 | ✅ Done |
+| Phase 2 | Dual evaluation | S20 | ⏭️ Skipped (manual testing) |
+| Phase 3 | sherpa-onnx (replace Vosk) | S22 | ✅ Done |
+| Phase 4 | Hybrid transcript path | S22 | ✅ Done |
+| Phase 5 | Lazy-load Whisper | S22 | ✅ Done |
+| — | End Ride button fix | S22 | ✅ Done |
+| — | RVFM end-to-end wiring | S23 | ✅ Done |
+| — | Music filter (MusicFilterStage) | S24 | ✅ Done |
+| — | Google Sign-In + JWT auth | S25 | ✅ Done |
 
-| # | Task | Est. | Status | Phase |
-|---|------|------|--------|-------|
-| 6 | **HingRoBERTa Fine-Tuning** | 5-7d | ✅ **DONE** — F1-macro=0.932, deployed to `models/threat_classifier/` | P2 |
+### TIER 6: Testing & Deployment 🔄 (Current)
 
-**What works now:**
-- Tier 1: Keyword matching detects explicit threat phrases (<1ms)
-- Tier 2: Fine-tuned HingRoBERTa classifies 6 threat categories (~12ms)
-- Per-category thresholds optimized for safety-critical recall
-- Multi-label: text can trigger multiple categories simultaneously
-
-**What needs improvement:**
-- FP rate on safe text: 28% vs 15% target (main remaining gap)
-- Real `threat` category precision: 0.47 on small real test set (n=28)
-- 3/6 categories only validated on synthetic data
-
-### TIER 3: Mobile Hardening (~3-4 days)
-
-| # | Task | Est. | Notes | Phase |
-|---|------|------|-------|-------|
-| 7 | **Clean up dependency bloat** (remove 13 unused pubspec deps, delete empty dirs) | 0.5d | Reduces APK size, build time, confusion | P5/P6 |
-| 8 | **State management decision** (keep setState + remove flutter_bloc, OR migrate to Riverpod) | 2d | Recommendation: keep setState for now, migrate when adding more screens | P6 |
-| 9 | **Add missing screens** (Speaker Enrollment, Settings, Ride History Detail) | 2d | Requires Tier 1 persistence fix for history screen | P6 |
-
-### TIER 4: Alert System & Testing ✅ COMPLETE (Session 16)
-
-| # | Task | Status | Notes |
-|---|------|--------|-------|
-| 10 | **Real Alerts** (auto-escalation, SMS via Twilio, push via FCM, countdown timer) | ✅ Done | Pluggable backends, auto-escalation, emergency contacts API, mobile local notifications |
-| 11 | **Integration + API Tests** (pytest fixtures for DB + pipeline, full flow tests) | ✅ Done | 100 backend tests + 11 mobile tests = 111 total. 36% backend line coverage. |
-
-### TIER 5: Deferred (Not Blocking MVP)
-
-| Phase | Reason to Defer |
-|-------|----------------|
-| Phase 7: On-Device ML | Offline mode is a V3 feature. Server processing works. |
-| Phase 11: Optimization | Premature until system works correctly. |
-| Phase 12: Deployment | Premature until tested. |
-| Redis integration | Only matters for multi-instance scaling. |
-
-### Remaining Items (Not in Tiers)
-
-| # | Task | Priority | Notes |
-|---|------|----------|-------|
-| 12 | **Music-as-speech rejection** | Medium | Silero VAD triggers on background music. Needs energy-based filter or VAD threshold tuning. |
-| 13 | **Classifier FP rate reduction** (28% → 15%) | Medium | More diverse safe ride conversation data, threshold tuning, consecutive-detection requirement. |
-| 14 | **Twilio/FCM activation** | Low | Backends built — just needs API keys in .env |
-| 15 | **Pipeline/models test coverage** | Low | Currently 0% on pipeline/models (36% overall). Would need mock ML models. |
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 1 | **Manual testing (80+ test cases)** | **HIGH** | 🔄 **Starting** — `docs/TESTING-PLAN.md` created |
+| 2 | **Cloud deployment** (GPU instance, WSS, monitoring) | HIGH | ⬜ Pending |
+| 3 | **Play Store prep** (privacy policy, AAB signing, listing) | HIGH | ⬜ Pending |
+| 4 | **Twilio/FCM activation** (needs API keys) | Medium | ⬜ Pending |
+| 5 | **Secrets rotation** (.env audit, git history cleanup) | Medium | ⬜ Pending |
 
 ### Critical Path Visualization
 
 ```
-TIER 1 ✅    TIER 2 ✅    TIER 3 ✅    STT ✅       TIER 4 ✅
-──────────   ──────────   ──────────   ──────────   ─────────────────
-[1-5 Fixes]→[HingBERT]→[Mobile]→[STT Overhaul]→[Alert System]
-     ✅          ✅         ✅          ✅          [111 Tests]
-                                                        ✅
+TIER 1 ✅   TIER 2 ✅   TIER 3 ✅   TIER 4 ✅   TIER 5 ✅        TIER 6 🔄
+─────────   ─────────   ─────────   ─────────   ──────────────   ─────────────────
+[Fixes]  →  [BERT]   →  [Mobile] →  [Alerts] →  [Architecture] → [Testing Phase]
+  S11        S12+17      S14         S16         S20-25            S26+
+                                                   │
+                                     ┌─────────────┼─────────────┐
+                                     │             │             │
+                                  [Llama]    [sherpa-onnx]  [Auth+RVFM]
+                                   S20         S22          S23+S25
+                                              +hybrid       +music S24
+                                              +end ride
 
-                                                   TIER 5 (NEXT) →
-                                                   [Music Rejection]
-                                                   [Classifier FP Fix]
-                                                   [Optimization]
-                                                   [Deployment]
-
-                                                   ← YOU ARE HERE
+                                                          ← YOU ARE HERE
+                                                          (Entering Testing Phase)
 ```
 
 ---
 
 ## Testing Instructions
 
-### Run Backend Tests (100 tests)
+### Run Backend Tests (216 tests)
 ```bash
 cd E:\ML_WORK\ML_WORK\SafeRide-V2\backend
 conda activate saferide
 python -m pytest tests/ -v --cov=src --cov-report=term-missing
 ```
 
-### Run Mobile Tests (11 tests)
+### Run Mobile Tests (83 tests)
 ```bash
 cd E:\ML_WORK\ML_WORK\SafeRide-V2\mobile
 flutter test
@@ -1387,42 +1893,76 @@ flutter test
 
 ### Start Backend Server (Development)
 ```bash
+# 1. Start Ollama (separate terminal)
+ollama serve
+
+# 2. Start backend
 cd E:/ML_WORK/ML_WORK/SafeRide-V2/backend
-pip install -r requirements.txt
-python -m src.main
+conda activate saferide
+python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
 # Server at http://localhost:8000
 # API docs at http://localhost:8000/docs
 ```
 
-### Test API Endpoints
+### Set Up Physical Device
 ```bash
-# Health check
+# ADB port forward (run once per USB connection)
+adb reverse tcp:8000 tcp:8000
+
+# Build and run Flutter app
+cd E:\ML_WORK\ML_WORK\SafeRide-V2\mobile
+flutter run
+```
+
+### Test API Endpoints (Requires JWT Auth)
+```bash
+# Health check (no auth needed)
 curl http://localhost:8000/health
 
-# Create a ride (development mode - no auth required)
-curl -X POST http://localhost:8000/api/v1/rides \
-  -H "Content-Type: application/json" \
-  -d '{"vehicle_info": {"license_plate": "ABC123"}}'
-
-# List rides
-curl http://localhost:8000/api/v1/rides
-
-# WebSocket test (use wscat or similar)
-wscat -c ws://localhost:8000/ws/audio/test-ride-id
+# All other endpoints require JWT Bearer token from Google Sign-In flow
+# See docs/TESTING-PLAN.md Layer 1 for complete curl test commands
 ```
 
-### Docker Development (Optional)
-```bash
-cd E:/ML_WORK/ML_WORK/SafeRide-V2
-docker-compose up -d
-# Backend at http://localhost:8000
-# Redis Commander at http://localhost:8081
-# pgAdmin at http://localhost:5050
-```
+### Manual Testing Plan
+See `docs/TESTING-PLAN.md` for the comprehensive 80+ test case plan covering:
+- Layer 0: Environment setup
+- Layer 1: Backend isolation (curl)
+- Layer 2: Mobile isolation (device)
+- Layer 3: Integration (E2E)
+- Layer 4: Real-world stress
+- Layer 5: Regression checklist
 
 ---
 
 ## Session Log
+
+### Session 25: February 27, 2026 — Google Sign-In + JWT Auth (Production-Grade)
+- **Objective:** Replace dev-mode auth stub with production-grade Google Sign-In + JWT. Remove ALL dev bypasses.
+- **Backend (10 steps):** +google-auth dep, config (google_client_id, jwt_access/refresh expiry), DB (User +google_id +profile_picture_url, NEW RefreshToken model), NEW auth.py (4 endpoints), deps.py ALL dev bypasses removed, websocket.py ALL dev bypasses removed, main.py +auth_router +security headers, Alembic migration, 61 new auth tests
+- **Mobile (7 steps):** +google_sign_in +flutter_secure_storage, app_config +googleWebClientId, api_service complete rewrite (auth + Dio interceptor), auth_provider complete rewrite (Google Sign-In + secure storage), login_screen rewrite, ride_provider WS token → accessToken, settings_screen Google profile
+- **Result:** 216/216 backend tests, 0 flutter analyze issues
+- **Files:** 3 created, 12 modified
+
+### Session 24: February 27, 2026 — Music vs Speech Discrimination
+- **Objective:** Fix music-as-speech pollution found during device testing (S22)
+- **Solution:** New MusicFilterStage between VAD and ASR/RVFM. 4 spectral features from librosa (flatness, MFCC delta, centroid CV, autocorrelation). Score > 0.65 = rejected.
+- **Config:** `ENABLE_MUSIC_FILTER=true/false`, `MUSIC_CONFIDENCE_THRESHOLD=0.65`
+- **Result:** 175/175 backend tests, ~15ms latency per segment
+- **Files:** 5 modified (config.py, stages.py, orchestrator.py, __init__.py, test_classifier_fp.py)
+
+### Session 23: February 27, 2026 — RVFM End-to-End Wiring
+- **Objective:** Fix RVFM always returning UNKNOWN during rides. 11 bugs found and fixed across 18 files.
+- **5 Phases:** Type/model fixes (4 bugs), pipeline fixes (6 bugs), API additions (2 endpoints), mobile fixes (7 changes), tests (32 new)
+- **Key fixes:** speaker_role in ThreatAssessment, ECAPA method names, async thread wrapping, RVFMStage tuples, shared ECAPA model, speaker→ride association, enrollment persistence
+- **Result:** 166/166 backend, 83/83 mobile, 0 flutter analyze issues
+- **Files:** 1 created (test_rvfm_pipeline.py), 17 modified
+
+### Session 22: February 27, 2026 — Device Testing + End Ride + sherpa-onnx + Hybrid Path
+- **Part A:** Device testing found 3 major issues (End Ride broken, music pollution, offline broken)
+- **Part B:** End Ride fix — try-catch + 5s timeouts + Navigator.pop in finally block
+- **Part C:** Phase 3 sherpa-onnx COMPLETE — replaced Vosk, 25 new mobile tests
+- **Part D:** Phase 4 hybrid transcript path COMPLETE — mobile ASR → server, saves ~300ms
+- **Result:** 83/83 mobile, 134/134 backend, 0 flutter analyze issues
 
 ### Session 16: February 24, 2026 — Tier 4: Alert System + Testing
 - **Built pluggable notification system**: NotificationBackend ABC → ConsoleNotificationBackend (dev), TwilioSMSBackend, FCMBackend

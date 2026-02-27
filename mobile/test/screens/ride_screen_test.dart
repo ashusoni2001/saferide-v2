@@ -162,7 +162,8 @@ void main() {
       await tester.pumpWidget(_buildTestApp(notifier));
 
       expect(
-          find.text('Connection lost, reconnecting...'), findsOneWidget);
+          find.text('Offline mode — local Hindi speech detection active'),
+          findsOneWidget);
     });
 
     testWidgets('end ride shows confirmation dialog', (tester) async {

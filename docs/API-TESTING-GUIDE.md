@@ -1,7 +1,7 @@
 # SafeRide V2 - API Testing Guide
 
-> **Last Updated:** February 24, 2026
-> **Backend Version:** 2.1.0
+> **Last Updated:** February 27, 2026
+> **Backend Version:** 2.5.0
 > **Base URL:** `http://localhost:8000`
 
 ---
@@ -23,44 +23,120 @@
 
 ## 1. Getting Started
 
-### 1.1 Start the Backend Server
+### 1.1 Prerequisites
+
+1. **Ollama running** (for Llama classifier): `ollama serve` in a separate terminal
+2. **Conda environment**: `conda activate saferide`
+
+### 1.2 Start the Backend Server
 
 ```bash
 cd E:/ML_WORK/ML_WORK/SafeRide-V2/backend
 conda activate saferide
-python -m src.main
+python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-### 1.2 Access Swagger UI
+### 1.3 Access Swagger UI
 
 Open your browser and navigate to:
 - **Swagger UI:** http://localhost:8000/docs
 - **ReDoc:** http://localhost:8000/redoc
 
-### 1.3 Development Mode
+### 1.4 Authentication Required
 
-In development mode (`ENVIRONMENT=development` in `.env`), authentication is bypassed:
-- No Bearer token required
-- Requests use `test-user-id` as the default user
-- All endpoints are accessible
+**All API endpoints require authentication.** You must obtain a JWT access token via Google Sign-In before making any API calls (except `/health` and `/`).
+
+- **Rate limiting:** 60 requests/minute per IP (HTTP), 10 connections/minute per user (WebSocket)
+- **Token expiry:** Access tokens expire in 1 hour, use refresh token to get a new one
 
 ---
 
 ## 2. Authentication
 
-### 2.1 Development Mode (No Auth Required)
+> **Updated Session 25 (Feb 27, 2026):** Authentication is now **real Google Sign-In + JWT**. There is no dev mode bypass — all endpoints require a valid JWT access token.
 
-Simply make requests without any Authorization header. The system will use `test-user-id`.
-
-### 2.2 With Token (Optional in Development)
-
-If you want to simulate different users, pass a Bearer token:
+### 2.1 Authentication Flow
 
 ```
-Authorization: Bearer your-custom-user-id
+1. User signs in with Google on mobile app → gets Google ID token
+2. POST /auth/google with ID token → gets access_token + refresh_token
+3. Use access_token as Bearer token for all API calls
+4. When access_token expires (1hr), POST /auth/refresh with refresh_token
 ```
 
-The token value becomes the user ID in development mode.
+### 2.2 Auth Endpoints
+
+#### POST /auth/google — Exchange Google ID Token for JWT
+
+```bash
+curl -X POST http://localhost:8000/auth/google \
+  -H "Content-Type: application/json" \
+  -d '{"id_token": "<GOOGLE_ID_TOKEN>"}'
+```
+
+**Response (200):**
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIs...",
+  "refresh_token": "eyJhbGciOiJIUzI1NiIs...",
+  "token_type": "bearer",
+  "expires_in": 3600,
+  "user": {
+    "id": "uuid",
+    "name": "User Name",
+    "email": "user@gmail.com",
+    "is_enrolled": false
+  }
+}
+```
+
+**Error (401):** `{"detail": "Invalid Google token"}`
+
+#### POST /auth/refresh — Refresh Access Token
+
+```bash
+curl -X POST http://localhost:8000/auth/refresh \
+  -H "Content-Type: application/json" \
+  -d '{"refresh_token": "<REFRESH_TOKEN>"}'
+```
+
+**Response (200):** Same as `/auth/google` — returns new access + refresh tokens (rotation).
+
+**Note:** Old refresh token is revoked after use (one-time use tokens).
+
+#### GET /auth/me — Get Current User
+
+```bash
+curl http://localhost:8000/auth/me \
+  -H "Authorization: Bearer <ACCESS_TOKEN>"
+```
+
+**Response (200):**
+```json
+{
+  "id": "uuid",
+  "name": "User Name",
+  "email": "user@gmail.com",
+  "is_enrolled": false
+}
+```
+
+#### POST /auth/logout — Revoke All Tokens
+
+```bash
+curl -X POST http://localhost:8000/auth/logout \
+  -H "Authorization: Bearer <ACCESS_TOKEN>"
+```
+
+**Response:** 204 No Content. All refresh tokens for this user are revoked.
+
+### 2.3 Using Bearer Token
+
+For all subsequent API calls, include the access token:
+
+```
+Authorization: Bearer <ACCESS_TOKEN>
+```
 
 ---
 
@@ -144,14 +220,14 @@ Returns non-sensitive configuration values.
   },
   "models": {
     "vad": "silero",
-    "whisper": "small",
+    "whisper": "large-v3-turbo",
     "speaker": "ecapa_tdnn",
-    "classifier": "hingbert"
+    "classifier": "llama"
   },
   "pipeline": {
     "max_queue_size": 100,
     "timeout_ms": 5000,
-    "noise_reduction": true,
+    "noise_reduction": false,
     "parallel_processing": true
   }
 }
@@ -196,7 +272,7 @@ Creates a new ride session.
 ```json
 {
   "id": "uuid-string",
-  "user_id": "test-user-id",
+  "user_id": "uuid-string",
   "status": "pending",
   "passenger_speaker_id": null,
   "driver_speaker_id": null,
@@ -372,7 +448,7 @@ Create a new speaker profile for voice enrollment.
 ```json
 {
   "id": "speaker-uuid",
-  "user_id": "test-user-id",
+  "user_id": "uuid-string",
   "role": "passenger",
   "name": "Test Passenger",
   "is_enrolled": false,
@@ -582,7 +658,8 @@ Escalate an active alert to emergency services.
 **GET** `/api/v1/users/me/emergency-contacts`
 
 ```bash
-curl http://localhost:8000/api/v1/users/me/emergency-contacts
+curl http://localhost:8000/api/v1/users/me/emergency-contacts \
+  -H "Authorization: Bearer <ACCESS_TOKEN>"
 ```
 
 **Response (200):**
@@ -599,6 +676,7 @@ curl http://localhost:8000/api/v1/users/me/emergency-contacts
 
 ```bash
 curl -X PUT http://localhost:8000/api/v1/users/me/emergency-contacts \
+  -H "Authorization: Bearer <ACCESS_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
     "contacts": [
@@ -646,7 +724,8 @@ curl -X PUT http://localhost:8000/api/v1/users/me/emergency-contacts \
 **DELETE** `/api/v1/users/me/emergency-contacts`
 
 ```bash
-curl -X DELETE http://localhost:8000/api/v1/users/me/emergency-contacts
+curl -X DELETE http://localhost:8000/api/v1/users/me/emergency-contacts \
+  -H "Authorization: Bearer <ACCESS_TOKEN>"
 ```
 
 **Response (200):**
@@ -661,25 +740,25 @@ curl -X DELETE http://localhost:8000/api/v1/users/me/emergency-contacts
 
 ## 8. WebSocket Endpoints
 
-### 7.1 Audio Streaming
+### 8.1 Audio Streaming
 
-**WebSocket** `ws://localhost:8000/ws/audio/{ride_id}?token={user_id_or_jwt}`
+**WebSocket** `ws://localhost:8000/ws/audio/{ride_id}?token={jwt_access_token}`
 
-Stream audio for real-time processing. Requires auth token as query parameter.
+Stream audio for real-time processing. Requires JWT access token as query parameter.
 
-**Security (Session 18):**
-- Token required: pass user ID or JWT as `?token=` query param
-- Ride ownership validated: only the ride owner can connect
-- Rate limited: max 10 WS connections per minute per user
-- Dev mode: `?token=test-user-id` bypasses ride ownership check
+**Security:**
+- **JWT required:** pass access token as `?token=` query param (obtained from `/auth/google`)
+- **Ride ownership validated:** only the ride owner can connect
+- **Rate limited:** max 10 WS connections per minute per user
+- Empty or whitespace tokens are rejected
 
 **Testing with wscat:**
 ```bash
 # Install wscat
 npm install -g wscat
 
-# Connect to WebSocket (dev mode — pass user ID as token)
-wscat -c "ws://localhost:8000/ws/audio/your-ride-id?token=test-user-id"
+# Connect to WebSocket (requires valid JWT access token)
+wscat -c "ws://localhost:8000/ws/audio/<RIDE_ID>?token=<ACCESS_TOKEN>"
 ```
 
 **Message Format (JSON):**
@@ -701,11 +780,11 @@ wscat -c "ws://localhost:8000/ws/audio/your-ride-id?token=test-user-id"
 
 ---
 
-### 7.2 Events Stream
+### 8.2 Events Stream
 
-**WebSocket** `ws://localhost:8000/ws/events/{ride_id}?token={user_id_or_jwt}`
+**WebSocket** `ws://localhost:8000/ws/events/{ride_id}?token={jwt_access_token}`
 
-Subscribe to ride events without sending audio. Same auth and ownership requirements as audio endpoint.
+Subscribe to ride events without sending audio. Same JWT auth and ownership requirements as audio endpoint.
 
 ---
 
@@ -749,9 +828,12 @@ Test the full ride lifecycle:
 
 | Error | Cause | Solution |
 |-------|-------|----------|
-| 401 Unauthorized | Missing auth in production | Use development mode or add Bearer token |
+| 401 Unauthorized | Missing/invalid/expired JWT token | Obtain token via `POST /auth/google`, refresh via `POST /auth/refresh` |
+| 403 Forbidden | Accessing another user's resource | You can only access your own rides/speakers |
 | 404 Not Found | Invalid ID | Check the ID exists |
 | 409 Conflict | Active ride exists | End current ride first |
+| 422 Unprocessable Entity | Validation error | Check request body matches schema |
+| 429 Too Many Requests | Rate limit exceeded (60/min) | Wait and retry |
 | 400 Bad Request | Invalid state transition | Check ride status before action |
 | 500 Internal Error | Server error | Check server logs |
 
@@ -824,4 +906,4 @@ cancelled  paused → active
 
 ---
 
-*This guide will be updated as new features are implemented.*
+*Last updated: February 27, 2026 (Session 25 — Real Google Sign-In + JWT auth, rate limiting, all dev bypasses removed)*
