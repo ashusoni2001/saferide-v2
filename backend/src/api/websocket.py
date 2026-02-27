@@ -440,6 +440,17 @@ async def websocket_audio_endpoint(
                     },
                 )
 
+            elif msg_type == "client_transcript":
+                # Phase 4: Mobile sends on-device ASR transcript.
+                # Store it so ASRStage can use it instead of Whisper.
+                text = data.get("text", "").strip()
+                if text and pipeline and pipeline.is_running:
+                    pipeline.asr_stage.set_client_transcript(ride_id, text)
+                    logger.info(
+                        f"Received client transcript: \"{text}\"",
+                        extra={"ride_id": ride_id, "user_id": user_id},
+                    )
+
             elif msg_type == "ping":
                 await manager.send_message(
                     websocket,
@@ -524,38 +535,26 @@ async def websocket_events_endpoint(
 
 async def _authenticate_websocket(token: Optional[str]) -> Optional[str]:
     """
-    Authenticate WebSocket connection from token.
+    Authenticate WebSocket connection from JWT token.
 
     Args:
-        token: JWT or session token
+        token: JWT access token
 
     Returns:
         User ID if authenticated, None otherwise
     """
-    if not token:
-        # Development mode bypass
-        if settings.is_development:
-            return "test-user-id"
+    if not token or not token.strip():
         return None
 
-    if settings.is_development:
-        # Dev mode: try JWT first, fall back to raw token
-        try:
-            import jwt
-            payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
-            return payload["user_id"]
-        except Exception:
-            # Accept raw token as user_id, but reject empty
-            if not token or not token.strip():
-                return None
-            return token
-
-    # Production: strict JWT validation
     try:
         import jwt
-        payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
-        return payload["user_id"]
-    except Exception:
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=[settings.jwt_algorithm],
+        )
+        return payload.get("user_id")
+    except jwt.InvalidTokenError:
         return None
 
 
@@ -567,15 +566,10 @@ async def _validate_ride_ownership(ride_id: str, user_id: str) -> bool:
     """
     Validate that ride_id exists, belongs to user_id, and is in a connectable state.
 
-    In development mode with test-user-id, skip validation
-    (the ride was likely created by the same test user).
+    Always validates against DB — no bypasses.
 
     Returns True if valid, False otherwise.
     """
-    # Dev mode bypass for test user
-    if settings.is_development and user_id == "test-user-id":
-        return True
-
     try:
         from sqlalchemy import select
         from src.core.types import RideStatus
@@ -655,7 +649,7 @@ async def _persist_threat(assessment: ThreatAssessment) -> None:
                 keywords_detected=assessment.keywords_detected,
                 transcript_text=assessment.transcript,
                 speaker_id=assessment.speaker_id,
-                speaker_role=SpeakerRole.UNKNOWN,
+                speaker_role=assessment.speaker_role,
                 assessed_at=datetime.fromtimestamp(assessment.timestamp),
             )
             session.add(log)

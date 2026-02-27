@@ -9,6 +9,7 @@ from .vad import VADModel, SileroVAD
 from .asr import ASRModel, WhisperASR
 from .speaker_encoder import SpeakerEncoder, ECAPASpeakerEncoder
 from .classifier import ThreatClassifier, HingBERTClassifier
+from .llama_classifier import LlamaClassifier
 from .noise_reduction import (
     NoiseReductionModel,
     RNNoiseONNX,
@@ -41,4 +42,5 @@ __all__ = [
     # Classifier
     "ThreatClassifier",
     "HingBERTClassifier",
+    "LlamaClassifier",
 ]

@@ -12,7 +12,6 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core import get_logger, settings
-from src.core.exceptions import AuthenticationError
 from src.db.base import async_session_factory
 from src.services.ride_service import RideService
 from src.services.speaker_service import SpeakerService
@@ -45,8 +44,7 @@ async def get_current_user_id(
     """
     Get current user ID from JWT token.
 
-    For development, allows bypass with a test user.
-    In production, validates JWT token.
+    Strictly validates JWT — no dev-mode bypass.
 
     Args:
         credentials: HTTP Bearer token
@@ -57,11 +55,6 @@ async def get_current_user_id(
     Raises:
         HTTPException: If authentication fails
     """
-    # Development bypass — no credentials required
-    if settings.is_development and not credentials:
-        logger.warning("Development mode: using test user")
-        return "test-user-id"
-
     if not credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -70,46 +63,37 @@ async def get_current_user_id(
         )
 
     token = credentials.credentials
+    if not token or not token.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     try:
-        if settings.is_development:
-            # Dev mode: try JWT first, fall back to raw token as user_id
-            try:
-                payload = jwt.decode(
-                    token,
-                    settings.jwt_secret,
-                    algorithms=[settings.jwt_algorithm],
-                )
-                return payload["user_id"]
-            except (jwt.InvalidTokenError, KeyError):
-                # Dev mode: accept raw token as user_id, but reject empty
-                if not token or not token.strip():
-                    raise HTTPException(
-                        status_code=status.HTTP_401_UNAUTHORIZED,
-                        detail="Empty token provided",
-                        headers={"WWW-Authenticate": "Bearer"},
-                    )
-                return token
-
-        # Production: strict JWT validation
         payload = jwt.decode(
             token,
             settings.jwt_secret,
             algorithms=[settings.jwt_algorithm],
         )
-        return payload["user_id"]
-
+        user_id = payload.get("user_id")
+        if not user_id:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return user_id
     except jwt.ExpiredSignatureError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token has expired",
+            detail="Token expired",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    except jwt.InvalidTokenError as e:
-        logger.error(f"JWT validation failed: {e}")
+    except jwt.InvalidTokenError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication credentials",
+            detail="Invalid token",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

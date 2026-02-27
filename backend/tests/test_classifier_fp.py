@@ -179,51 +179,177 @@ class TestConsecutiveDetectionFilter:
 
 
 # ===========================================
-# Music Rejection Tests
+# Music Filter Stage Tests
 # ===========================================
 
 
 class TestMusicRejection:
-    """Test the music rejection heuristic in VADStage."""
+    """Test the MusicFilterStage spectral feature analysis."""
 
-    def test_speech_like_audio_passes(self):
-        """Audio with speech characteristics should pass through.
+    @pytest.fixture
+    def stage(self):
+        """Create a MusicFilterStage for testing."""
+        from src.pipeline.stages import MusicFilterStage
+        return MusicFilterStage()
 
-        The music rejection heuristic uses BOTH crest factor < 3.0 AND
-        ZCR < 0.1. Speech typically has higher ZCR (> 0.1) due to frequent
-        sign changes from consonants and unvoiced sounds.
-        """
+    @staticmethod
+    def _make_speech_end_event(audio, sample_rate=16000, ride_id="test-ride"):
+        """Helper to create a SPEECH_END PipelineEvent."""
+        from src.core.types import EventType, PipelineEvent
+        duration = len(audio) / sample_rate
+        return PipelineEvent(
+            event_type=EventType.SPEECH_END,
+            data={
+                "audio": audio,
+                "start_time": 0.0,
+                "end_time": duration,
+                "duration": duration,
+                "sample_rate": sample_rate,
+            },
+            ride_id=ride_id,
+        )
+
+    @pytest.mark.asyncio
+    async def test_pure_tone_rejected(self, stage):
+        """A sustained pure sine wave (music-like) should be rejected."""
+        sr = 16000
+        t = np.linspace(0, 3.0, sr * 3, dtype=np.float32)
+        audio = 0.3 * np.sin(2 * np.pi * 440 * t)
+        event = self._make_speech_end_event(audio.astype(np.float32))
+        result = await stage.process(event)
+        assert result is None, "Pure tone should be rejected as music"
+
+    @pytest.mark.asyncio
+    async def test_synthetic_speech_passes(self, stage):
+        """Speech-like audio (varying formants + noise bursts) should pass."""
         np.random.seed(42)
-        t = np.linspace(0, 0.1, 1600)  # 100ms at 16kHz
-        # Speech-like: mix of voiced (low freq) and unvoiced (noise) segments
-        # First half: voiced vowel-like
-        voiced = 0.2 * np.sin(2 * np.pi * 150 * t[:800])
-        # Second half: unvoiced consonant-like (high-freq noise)
-        unvoiced = 0.15 * np.random.randn(800)
-        audio = np.concatenate([voiced, unvoiced]).astype(np.float32)
+        sr = 16000
+        t = np.linspace(0, 3.0, sr * 3, dtype=np.float32)
+        # Alternating voiced (vowel-like) and unvoiced (consonant-like) segments
+        audio = np.zeros_like(t)
+        for i in range(6):
+            start = i * sr // 2
+            end = min(start + sr // 2, len(t))
+            seg_t = t[start:end] - t[start]
+            if i % 2 == 0:
+                f0 = 120 + 30 * np.sin(2 * np.pi * 3 * seg_t)
+                audio[start:end] = 0.2 * np.sin(2 * np.pi * f0 * seg_t)
+                audio[start:end] += 0.1 * np.sin(2 * np.pi * 2 * f0 * seg_t)
+            else:
+                audio[start:end] = 0.15 * np.random.randn(end - start)
+        event = self._make_speech_end_event(audio.astype(np.float32))
+        result = await stage.process(event)
+        assert result is not None, "Speech-like audio should pass through"
 
-        rms = float(np.sqrt(np.mean(audio ** 2)))
-        peak = float(np.max(np.abs(audio)))
-        crest = peak / (rms + 1e-10)
-        zcr = float(np.sum(np.diff(np.sign(audio)) != 0) / len(audio))
+    @pytest.mark.asyncio
+    async def test_mixed_harmonics_noise_passes(self, stage):
+        """Borderline audio (50% harmonics + 50% noise) should pass (conservative)."""
+        np.random.seed(123)
+        sr = 16000
+        t = np.linspace(0, 3.0, sr * 3, dtype=np.float32)
+        harmonics = 0.15 * np.sin(2 * np.pi * 300 * t) + 0.1 * np.sin(2 * np.pi * 600 * t)
+        noise = 0.15 * np.random.randn(len(t))
+        audio = (harmonics + noise).astype(np.float32)
+        event = self._make_speech_end_event(audio)
+        result = await stage.process(event)
+        assert result is not None, "Borderline audio must pass through (safety)"
 
-        # The unvoiced half pushes ZCR well above 0.1
-        # Music rejection requires BOTH crest < 3 AND zcr < 0.1
-        is_music = crest < 3.0 and zcr < 0.1
-        assert not is_music, f"Speech-like audio wrongly classified as music (crest={crest:.2f}, zcr={zcr:.3f})"
-
-    def test_constant_tone_rejected(self):
-        """A pure tone (like music) should be rejected."""
-        t = np.linspace(0, 0.1, 1600)
-        # Pure sine wave — very low crest factor, very low ZCR
+    @pytest.mark.asyncio
+    async def test_short_audio_bypasses_filter(self, stage):
+        """Segments shorter than MIN_ANALYSIS_DURATION should pass through."""
+        sr = 16000
+        t = np.linspace(0, 0.5, int(sr * 0.5), dtype=np.float32)
         audio = 0.3 * np.sin(2 * np.pi * 440 * t).astype(np.float32)
+        event = self._make_speech_end_event(audio)
+        result = await stage.process(event)
+        assert result is not None, "Short segments must bypass music filter"
 
-        rms = float(np.sqrt(np.mean(audio ** 2)))
-        peak = float(np.max(np.abs(audio)))
-        crest = peak / (rms + 1e-10)
-        zcr = float(np.sum(np.diff(np.sign(audio)) != 0) / len(audio))
+    @pytest.mark.asyncio
+    async def test_config_disable_bypasses_filter(self, stage):
+        """When enable_music_filter=False, all segments pass through."""
+        sr = 16000
+        t = np.linspace(0, 3.0, sr * 3, dtype=np.float32)
+        audio = 0.3 * np.sin(2 * np.pi * 440 * t).astype(np.float32)
+        event = self._make_speech_end_event(audio)
 
-        # Pure tone: crest ≈ √2 ≈ 1.41, ZCR depends on frequency
-        # At 440Hz with 1600 samples (0.1s), ZCR = 2*440*0.1/1600 ≈ 0.055
-        # This should be classified as music (low crest)
-        assert crest < 3.0, f"Pure tone should have low crest factor (got {crest:.2f})"
+        with patch("src.pipeline.stages.settings") as mock_settings:
+            mock_settings.enable_music_filter = False
+            mock_settings.music_confidence_threshold = 0.65
+            result = await stage.process(event)
+        assert result is not None, "Disabled filter must pass everything"
+
+    @pytest.mark.asyncio
+    async def test_non_speech_end_passes_through(self, stage):
+        """SPEECH_START and other events should pass unchanged."""
+        from src.core.types import EventType, PipelineEvent
+        event = PipelineEvent(
+            event_type=EventType.SPEECH_START,
+            data={"timestamp": 0.0, "confidence": 0.9},
+            ride_id="test",
+        )
+        result = await stage.process(event)
+        assert result is not None
+        assert result.event_type == EventType.SPEECH_START
+
+    @pytest.mark.asyncio
+    async def test_near_silent_passes_through(self, stage):
+        """Very quiet audio (near silence) should pass, not be analyzed."""
+        sr = 16000
+        audio = np.full(sr * 3, 0.001, dtype=np.float32)
+        event = self._make_speech_end_event(audio)
+        result = await stage.process(event)
+        assert result is not None, "Near-silent audio should bypass filter"
+
+    @pytest.mark.asyncio
+    async def test_extraction_error_passes_through(self, stage):
+        """If librosa raises, the segment must still pass (never block speech)."""
+        sr = 16000
+        t = np.linspace(0, 3.0, sr * 3, dtype=np.float32)
+        audio = 0.3 * np.sin(2 * np.pi * 440 * t).astype(np.float32)
+        event = self._make_speech_end_event(audio)
+
+        with patch.object(
+            type(stage), "_compute_music_score",
+            side_effect=RuntimeError("librosa error"),
+        ):
+            result = await stage.process(event)
+        assert result is not None, "Error must not suppress speech"
+
+    @pytest.mark.asyncio
+    async def test_music_score_in_metadata(self, stage):
+        """Passing segments should have music_score in metadata."""
+        np.random.seed(42)
+        sr = 16000
+        audio = 0.2 * np.random.randn(sr * 3).astype(np.float32)
+        event = self._make_speech_end_event(audio)
+        result = await stage.process(event)
+        assert result is not None
+        assert "music_score" in result.metadata
+        assert 0.0 <= result.metadata["music_score"] <= 1.0
+
+    @pytest.mark.asyncio
+    async def test_musical_chord_rejected(self, stage):
+        """A musical chord (multiple harmonics, no noise) should be rejected."""
+        sr = 16000
+        t = np.linspace(0, 3.0, sr * 3, dtype=np.float32)
+        # C major chord: C4=261.6, E4=329.6, G4=392.0
+        audio = (
+            0.15 * np.sin(2 * np.pi * 261.6 * t)
+            + 0.15 * np.sin(2 * np.pi * 329.6 * t)
+            + 0.15 * np.sin(2 * np.pi * 392.0 * t)
+        ).astype(np.float32)
+        event = self._make_speech_end_event(audio)
+        result = await stage.process(event)
+        assert result is None, "Musical chord should be rejected"
+
+    def test_compute_music_score_pure_tone(self):
+        """_compute_music_score on a pure tone should return high score."""
+        from src.pipeline.stages import MusicFilterStage
+        sr = 16000
+        t = np.linspace(0, 3.0, sr * 3, dtype=np.float32)
+        audio = 0.3 * np.sin(2 * np.pi * 440 * t)
+        score, features = MusicFilterStage._compute_music_score(
+            audio.astype(np.float32), sr
+        )
+        assert score > 0.5, f"Pure tone score should be high, got {score:.3f}"
+        assert features["spectral_flatness"] < 0.05

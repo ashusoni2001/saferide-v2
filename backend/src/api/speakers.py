@@ -108,6 +108,31 @@ async def list_speakers(
 
 
 @router.get(
+    "/me/enrolled",
+    response_model=Optional[SpeakerResponse],
+    summary="Get enrolled passenger profile",
+    description="Get the current user's enrolled passenger speaker profile, if any.",
+)
+async def get_enrolled_passenger(
+    user_id: str = Depends(get_current_user_id),
+    speaker_service: SpeakerService = Depends(get_speaker_service),
+):
+    """
+    Get the user's enrolled passenger speaker profile.
+
+    Returns the first enrolled PASSENGER profile, or null if none.
+    Mobile uses this to check enrollment status and avoid creating duplicates.
+    """
+    speakers = await speaker_service.get_user_speakers(user_id, role=SpeakerRole.PASSENGER)
+
+    for speaker in speakers:
+        if speaker.is_enrolled:
+            return _speaker_to_response(speaker)
+
+    return None
+
+
+@router.get(
     "/{speaker_id}",
     response_model=SpeakerResponse,
     summary="Get speaker profile",
@@ -402,8 +427,19 @@ async def delete_speaker(
 # Helper Functions
 # ===========================================
 
-# Global speaker encoder instance (lazy loaded)
+# Global speaker encoder instance (lazy loaded, or shared from pipeline)
 _speaker_encoder = None
+
+
+def set_shared_speaker_encoder(encoder) -> None:
+    """Share an already-loaded ECAPA encoder from the pipeline.
+
+    Called by the app startup after pipeline initialization to avoid
+    loading a duplicate model (~100MB VRAM/RAM).
+    """
+    global _speaker_encoder
+    _speaker_encoder = encoder
+    logger.info("Speakers API: using shared ECAPA encoder from pipeline")
 
 
 async def _get_speaker_encoder():
@@ -433,7 +469,7 @@ async def _extract_embedding(audio: np.ndarray, sample_rate: int) -> list[float]
     encoder = await _get_speaker_encoder()
 
     # Extract embedding
-    embedding_np = await encoder.embed_utterance(audio, sample_rate=sample_rate)
+    embedding_np = await encoder.extract_embedding(audio, sample_rate=sample_rate)
 
     return embedding_np.tolist()
 

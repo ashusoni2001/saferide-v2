@@ -138,6 +138,7 @@ class ThreatAssessment:
     keywords_detected: list[str] = field(default_factory=list)
     transcript: Optional[str] = None
     speaker_id: Optional[str] = None
+    speaker_role: SpeakerRole = SpeakerRole.UNKNOWN
     timestamp: float = field(default_factory=lambda: datetime.now().timestamp())
     ride_id: Optional[str] = None
 

@@ -4,6 +4,7 @@ Speaker Encoder Models
 Speaker embedding models for RVFM (Real-time Voice Fingerprint Matching).
 """
 
+import asyncio
 from abc import abstractmethod
 from pathlib import Path
 from typing import Optional
@@ -207,9 +208,14 @@ class ECAPASpeakerEncoder(SpeakerEncoder):
             if self.device == "cuda":
                 audio_tensor = audio_tensor.cuda()
 
-            # Extract embedding
-            with torch.no_grad():
-                embedding = self._verification.encode_batch(audio_tensor)
+            # Extract embedding (CPU-bound — run in thread to avoid blocking event loop)
+            verification = self._verification
+
+            def _encode_sync():
+                with torch.no_grad():
+                    return verification.encode_batch(audio_tensor)
+
+            embedding = await asyncio.to_thread(_encode_sync)
 
             # Convert to numpy and flatten
             embedding_np = embedding.squeeze().cpu().numpy()

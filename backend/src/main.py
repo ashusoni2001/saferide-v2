@@ -121,6 +121,10 @@ async def lifespan(app: FastAPI):
                 # Setup WebSocket callbacks
                 setup_pipeline_callbacks(_pipeline)
 
+                # Share ECAPA model with speakers API to avoid duplicate loading
+                from src.api.speakers import set_shared_speaker_encoder
+                set_shared_speaker_encoder(_pipeline.rvfm_stage.model)
+
                 logger.info("ML pipeline initialized and started")
             except Exception as e:
                 logger.warning(f"Pipeline initialization deferred: {e}")
@@ -181,9 +185,20 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+# Security headers middleware
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Add security headers to all responses."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 
 # Request logging middleware
@@ -350,6 +365,7 @@ async def get_config():
 # ===========================================
 
 from src.api import (
+    auth_router,
     rides_router,
     speakers_router,
     alerts_router,
@@ -357,6 +373,7 @@ from src.api import (
     websocket_router,
 )
 
+app.include_router(auth_router, prefix="/auth", tags=["auth"])
 app.include_router(rides_router, prefix="/api/v1/rides", tags=["rides"])
 app.include_router(speakers_router, prefix="/api/v1/speakers", tags=["speakers"])
 app.include_router(alerts_router, prefix="/api/v1/rides", tags=["alerts"])

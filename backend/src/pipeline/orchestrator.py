@@ -16,12 +16,14 @@ from src.core.types import (
     AudioChunkData,
     ThreatAssessment,
     TranscriptSegment,
+    SpeakerRole,
 )
 from src.core.exceptions import PipelineError
 from .base import PipelineStage
 from .stages import (
     NoiseReductionStage,
     VADStage,
+    MusicFilterStage,
     ASRStage,
     RVFMStage,
     ClassificationStage,
@@ -74,6 +76,10 @@ class PipelineOrchestrator:
     │     VAD     │ ─── Speech Detection
     └──────┬──────┘
            │
+           ▼
+    ┌──────────────┐
+    │ MUSIC FILTER │ ─── Reject music segments (optional)
+    └──────┬───────┘
            │ SPEECH_END
            │
     ┌──────┴──────┐
@@ -101,11 +107,12 @@ class PipelineOrchestrator:
     Latency Budget:
     - Noise Reduction: ~15ms
     - VAD: ~13ms
+    - Music Filter: ~15ms
     - RVFM: ~40ms  ┐
     - ASR: ~800ms  ├─ Parallel
     - Classifier: ~75ms
     ─────────────────────
-    Total: ~950ms (vs 10-22s in v1)
+    Total: ~965ms (vs 10-22s in v1)
     ```
     """
 
@@ -138,6 +145,7 @@ class PipelineOrchestrator:
             backend=noise_reduction_backend
         ) if enable_noise_reduction else None
         self.vad_stage = VADStage()
+        self.music_filter_stage = MusicFilterStage() if settings.enable_music_filter else None
         self.asr_stage = ASRStage()
         self.rvfm_stage = RVFMStage()
         self.aggregator_stage = AggregatorStage()
@@ -179,6 +187,10 @@ class PipelineOrchestrator:
             if self._enable_noise_reduction and self.noise_reduction_stage:
                 init_tasks.insert(0, self.noise_reduction_stage.initialize())
 
+            # Add music filter if enabled
+            if settings.enable_music_filter and self.music_filter_stage:
+                init_tasks.append(self.music_filter_stage.initialize())
+
             # Initialize all stages (loads models)
             await asyncio.gather(*init_tasks)
 
@@ -202,7 +214,10 @@ class PipelineOrchestrator:
         stages = []
         if self._enable_noise_reduction and self.noise_reduction_stage:
             stages.append("noise_reduction")
-        stages.extend(["vad", "asr", "rvfm", "aggregator", "classifier"])
+        stages.append("vad")
+        if settings.enable_music_filter and self.music_filter_stage:
+            stages.append("music_filter")
+        stages.extend(["asr", "rvfm", "aggregator", "classifier"])
         return stages
 
     def _setup_pipeline(self) -> None:
@@ -217,10 +232,17 @@ class PipelineOrchestrator:
             self.noise_reduction_stage.connect(self.vad_stage)
             logger.debug("Pipeline: NoiseReduction → VAD")
 
-        # VAD outputs to both ASR and RVFM (parallel execution)
-        self.vad_stage.connect(self.asr_stage)
-        self.vad_stage.connect(self.rvfm_stage)
-        logger.debug("Pipeline: VAD → [ASR, RVFM] (parallel)")
+        # VAD outputs to both ASR and RVFM (parallel execution).
+        # If music filter is enabled, insert it between VAD and ASR/RVFM.
+        if settings.enable_music_filter and self.music_filter_stage:
+            self.vad_stage.connect(self.music_filter_stage)
+            self.music_filter_stage.connect(self.asr_stage)
+            self.music_filter_stage.connect(self.rvfm_stage)
+            logger.debug("Pipeline: VAD -> MusicFilter -> [ASR, RVFM] (parallel)")
+        else:
+            self.vad_stage.connect(self.asr_stage)
+            self.vad_stage.connect(self.rvfm_stage)
+            logger.debug("Pipeline: VAD -> [ASR, RVFM] (parallel)")
 
         # ASR and RVFM output to aggregator
         self.asr_stage.connect(self.aggregator_stage)
@@ -250,8 +272,12 @@ class PipelineOrchestrator:
             stage_tasks.append(asyncio.create_task(self.noise_reduction_stage.start()))
 
         # Add core stages
+        stage_tasks.append(asyncio.create_task(self.vad_stage.start()))
+
+        if settings.enable_music_filter and self.music_filter_stage:
+            stage_tasks.append(asyncio.create_task(self.music_filter_stage.start()))
+
         stage_tasks.extend([
-            asyncio.create_task(self.vad_stage.start()),
             asyncio.create_task(self.asr_stage.start()),
             asyncio.create_task(self.rvfm_stage.start()),
             asyncio.create_task(self.aggregator_stage.start()),
@@ -287,8 +313,12 @@ class PipelineOrchestrator:
         if self._enable_noise_reduction and self.noise_reduction_stage:
             stop_tasks.append(self.noise_reduction_stage.stop())
 
+        stop_tasks.append(self.vad_stage.stop())
+
+        if settings.enable_music_filter and self.music_filter_stage:
+            stop_tasks.append(self.music_filter_stage.stop())
+
         stop_tasks.extend([
-            self.vad_stage.stop(),
             self.asr_stage.stop(),
             self.rvfm_stage.stop(),
             self.aggregator_stage.stop(),
@@ -421,8 +451,16 @@ class PipelineOrchestrator:
         """
         import numpy as np
         embedding_np = np.array(embedding, dtype=np.float32)
-        self.rvfm_stage.register_speaker(speaker_id, embedding_np)
-        logger.info(f"Registered speaker for pipeline: {speaker_id} ({role})")
+
+        # Convert string role to SpeakerRole enum
+        try:
+            speaker_role = SpeakerRole(role.lower())
+        except ValueError:
+            logger.warning(f"Invalid speaker role '{role}', defaulting to UNKNOWN")
+            speaker_role = SpeakerRole.UNKNOWN
+
+        self.rvfm_stage.register_speaker(speaker_id, embedding_np, role=speaker_role)
+        logger.info(f"Registered speaker for pipeline: {speaker_id} ({speaker_role.value})")
 
     def clear_speakers(self) -> None:
         """Clear all registered speaker profiles."""

@@ -80,6 +80,20 @@ class Settings(BaseSettings):
         default="threat_classifier",
         description="Path to fine-tuned threat classifier (relative to models_dir)"
     )
+    # Classifier backend selection: "hingbert" (BERT), "llama" (Ollama LLM), "dual" (both for evaluation)
+    classifier_backend: str = Field(
+        default="hingbert",
+        description="Classifier backend: 'hingbert' (BERT), 'llama' (Ollama LLM), or 'dual' (parallel evaluation)"
+    )
+    # Ollama settings for Llama classifier
+    llama_model_name: str = Field(
+        default="saferide-llama:latest",
+        description="Ollama model name for Llama classifier"
+    )
+    ollama_url: str = Field(
+        default="http://localhost:11434",
+        description="Ollama API URL"
+    )
 
     # ===========================================
     # Pipeline Settings
@@ -91,6 +105,33 @@ class Settings(BaseSettings):
     enable_pipeline_on_startup: bool = Field(
         default=False,
         description="Initialize ML pipeline on app startup (resource intensive)"
+    )
+
+    # Music Filter Settings
+    enable_music_filter: bool = Field(
+        default=True,
+        description="Enable music vs speech discrimination between VAD and ASR"
+    )
+    music_confidence_threshold: float = Field(
+        default=0.65,
+        description="Music score threshold (0-1). Segments scoring above this are rejected as music."
+    )
+
+    # Phase 4: Hybrid Transcript Path
+    # Controls where ASR transcripts come from:
+    #   "server" — always run server-side Whisper (ignore mobile transcripts)
+    #   "client" — use mobile transcript only (skip Whisper entirely)
+    #   "both"   — prefer mobile transcript if available, fallback to Whisper
+    transcript_source: str = Field(
+        default="both",
+        description="Transcript source: 'server', 'client', or 'both' (prefer client, fallback to server)"
+    )
+    # How long ASRStage waits for a mobile transcript before falling back
+    # to Whisper. Mobile Whisper tiny takes ~300-500ms, plus network latency.
+    # Set higher for slow phones/networks, lower for faster response.
+    hybrid_transcript_timeout_ms: int = Field(
+        default=1500,
+        description="Max wait (ms) for client transcript before Whisper fallback"
     )
 
     # ===========================================
@@ -126,6 +167,22 @@ class Settings(BaseSettings):
     )
     jwt_algorithm: str = Field(default="HS256", description="JWT algorithm")
     jwt_expiry_seconds: int = Field(default=86400, description="JWT token expiry (24h)")
+
+    # Google OAuth
+    google_client_id: str = Field(
+        default="",
+        description="Google OAuth client ID for ID token verification"
+    )
+
+    # JWT Token Lifetimes (used by auth router)
+    jwt_access_expiry_seconds: int = Field(
+        default=3600,
+        description="Access token expiry in seconds (1 hour)"
+    )
+    jwt_refresh_expiry_days: int = Field(
+        default=30,
+        description="Refresh token expiry in days"
+    )
 
     # ===========================================
     # CORS Settings
@@ -221,8 +278,12 @@ class Settings(BaseSettings):
         if self.is_production:
             if self.jwt_secret in ("dev-secret-change-in-production",):
                 issues.append("JWT_SECRET must be changed for production")
+            if len(self.jwt_secret) < 32:
+                issues.append("JWT_SECRET must be at least 32 characters")
             if self.cors_origins.strip() == "*":
                 issues.append("CORS_ORIGINS should not be '*' in production")
+            if not self.google_client_id:
+                issues.append("GOOGLE_CLIENT_ID must be set for production")
         return issues
 
 

@@ -5,7 +5,7 @@ Async event-driven pipeline for real-time audio processing.
 
 Architecture:
 ```
-Audio Input → NoiseReduction → VAD → [ASR | RVFM] → Aggregator → Classifier → Output
+Audio Input → NoiseReduction → VAD → MusicFilter? → [ASR | RVFM] → Aggregator → Classifier → Output
 ```
 
 Features:
@@ -27,6 +27,7 @@ from .base import PipelineStage, AudioChunk, PipelineEvent
 from .stages import (
     NoiseReductionStage,
     VADStage,
+    MusicFilterStage,
     ASRStage,
     RVFMStage,
     ClassificationStage,
@@ -42,6 +43,7 @@ __all__ = [
     # Stages
     "NoiseReductionStage",
     "VADStage",
+    "MusicFilterStage",
     "ASRStage",
     "RVFMStage",
     "ClassificationStage",

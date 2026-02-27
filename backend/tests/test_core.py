@@ -148,6 +148,7 @@ class TestSettings:
             environment="production",
             jwt_secret="a-real-production-secret-that-is-long-enough",
             cors_origins="https://app.saferide.com",
+            google_client_id="123456789.apps.googleusercontent.com",
         )
         issues = settings.validate_production_settings()
         assert len(issues) == 0

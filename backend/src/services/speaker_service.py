@@ -311,7 +311,9 @@ class SpeakerService(BaseService[Speaker]):
         if norm_a == 0 or norm_b == 0:
             return 0.0
 
-        return dot_product / (norm_a * norm_b)
+        raw = dot_product / (norm_a * norm_b)
+        # Normalize from [-1, 1] to [0, 1] to match ECAPASpeakerEncoder.compute_similarity()
+        return (raw + 1.0) / 2.0
 
     def _average_embeddings(
         self,

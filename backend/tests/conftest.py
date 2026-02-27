@@ -4,6 +4,9 @@ Test Configuration and Fixtures
 Provides in-memory SQLite database, test client, and service fixtures.
 """
 
+import time
+
+import jwt as pyjwt
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -14,7 +17,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from src.db.base import Base
-from src.db.models import User, Ride, Speaker, Alert  # noqa: F401 — register models
+from src.db.models import User, Ride, Speaker, Alert, RefreshToken  # noqa: F401 — register models
 from src.core.types import RideStatus, ThreatLevel, SpeakerRole
 from src.services.ride_service import RideService
 from src.services.speaker_service import SpeakerService
@@ -79,6 +82,30 @@ def notification_service():
 
 
 # ===========================================
+# JWT Test Helper
+# ===========================================
+
+def make_test_jwt(user_id: str = "test-user-id", expired: bool = False, **extra_claims) -> str:
+    """Generate a valid JWT for testing.
+
+    Args:
+        user_id: User ID to embed in the token.
+        expired: If True, creates a token that expired 1 hour ago.
+        **extra_claims: Additional claims to include in the payload.
+    """
+    from src.core import settings
+    now = time.time()
+    payload = {
+        "user_id": user_id,
+        "sub": user_id,
+        "iat": now,
+        "exp": now - 3600 if expired else now + 3600,
+        **extra_claims,
+    }
+    return pyjwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+# ===========================================
 # Test Data Helpers
 # ===========================================
 
@@ -89,7 +116,6 @@ async def test_user(db_session):
         id="test-user-id",
         email="test@example.com",
         name="Test User",
-        password_hash="hashed",
         emergency_contacts=[
             {"name": "Emergency Contact 1", "phone": "+919876543210", "relationship": "family"},
         ],
@@ -107,7 +133,6 @@ async def test_user_2(db_session):
         id="other-user-id",
         email="other@example.com",
         name="Other User",
-        password_hash="hashed",
     )
     db_session.add(user)
     await db_session.flush()

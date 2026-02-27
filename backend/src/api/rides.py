@@ -17,10 +17,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core import get_logger
-from src.core.types import RideStatus
+from src.core.types import RideStatus, SpeakerRole
 from src.core.exceptions import RideNotFoundError, RideStateError
 from src.services.ride_service import RideService
-from .deps import get_db, get_current_user_id, get_ride_service
+from src.services.speaker_service import SpeakerService
+from .deps import get_db, get_current_user_id, get_ride_service, get_speaker_service
 from .schemas import (
     RideCreateRequest,
     RideUpdateRequest,
@@ -381,5 +382,86 @@ async def get_active_ride(
 
     if not ride:
         return None
+
+    return _ride_to_response(ride)
+
+
+@router.put(
+    "/{ride_id}/speaker",
+    response_model=RideResponse,
+    summary="Associate speaker with ride",
+    description="Link an enrolled speaker profile to a ride for RVFM matching.",
+)
+async def set_ride_speaker(
+    ride_id: str,
+    speaker_id: str = Query(..., description="Speaker profile ID"),
+    role: SpeakerRole = Query(SpeakerRole.PASSENGER, description="Speaker role"),
+    user_id: str = Depends(get_current_user_id),
+    ride_service: RideService = Depends(get_ride_service),
+    speaker_service: SpeakerService = Depends(get_speaker_service),
+):
+    """
+    Associate an enrolled speaker with a ride for RVFM matching.
+
+    - Speaker must exist, be enrolled, and belong to the user
+    - Ride must exist and belong to the user
+    - Sets passenger_speaker_id or driver_speaker_id on the ride
+    """
+    # Validate ride
+    ride = await ride_service.get_by_id(ride_id)
+    if not ride:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ride not found: {ride_id}",
+        )
+    if ride.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to modify this ride",
+        )
+
+    # Validate speaker
+    speaker = await speaker_service.get_by_id(speaker_id)
+    if not speaker:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Speaker not found: {speaker_id}",
+        )
+    if speaker.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to use this speaker profile",
+        )
+    if not speaker.is_enrolled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Speaker is not enrolled (no voice embedding)",
+        )
+
+    # Associate speaker with ride
+    if role == SpeakerRole.PASSENGER:
+        ride = await ride_service.set_speaker_profiles(
+            ride_id, passenger_speaker_id=speaker_id,
+        )
+    elif role == SpeakerRole.DRIVER:
+        ride = await ride_service.set_speaker_profiles(
+            ride_id, driver_speaker_id=speaker_id,
+        )
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Role must be 'passenger' or 'driver'",
+        )
+
+    await ride_service.db.commit()
+
+    logger.info(
+        f"Speaker associated with ride",
+        extra={
+            "ride_id": ride_id,
+            "speaker_id": speaker_id,
+            "role": role.value,
+        },
+    )
 
     return _ride_to_response(ride)
